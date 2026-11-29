@@ -1,6 +1,6 @@
 # SEPBox
 
-[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml)
+[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Local-first Stellar SEP Anchor Engine, Chaos Fault Injector, Soroban Settlement Vault, and Live Traffic Workbench.**
 
