@@ -34,6 +34,20 @@ flowchart LR
 
 ---
 
+## Live Stellar Testnet Deployment
+
+The Soroban `anchor_vault` settlement contract is deployed, initialized, funded, and settlement-verified on **Stellar Testnet**:
+
+| Resource | Value |
+| :--- | :--- |
+| **Contract ID** | [`CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK`](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
+| **Stellar Lab Inspector** | [Inspect Contract on Stellar Lab](https://lab.stellar.org/r/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
+| **WASM Hash** | `49332ee2d3a1b08b88c70b0217be80f0fd2a53b467cdb340e0dd0bc7632971d2` |
+| **SAC Liquidity Asset** | Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) |
+| **Verified On-Chain Calls** | [`deploy`](https://stellar.expert/explorer/testnet/tx/8e470eb6170b500409d628370122034f100ab948bc7656f32d82da1c2e0e4eff) · [`initialize`](https://stellar.expert/explorer/testnet/tx/d9e98887a3d723cdb5f182cf486268127a37789a7dc0ecee286e7d879b191c98) · [`fund_vault` (50 XLM)](https://stellar.expert/explorer/testnet/tx/5579ff9e122f45115fa2d260946252aa7d3a0012803b0664e78788455b0cbbd9) · `settle_deposit` (10 XLM + `tx_id` idempotency verified) |
+
+---
+
 ## Quickstart (Under 2 Minutes)
 
 ### Prerequisites

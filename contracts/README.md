@@ -31,6 +31,25 @@ cargo test --verbose
 stellar contract build
 ```
 
+## Live Testnet Deployment
+
+- **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)
+- **Contract ID:** [`CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK`](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK)
+- **WASM Hash:** `49332ee2d3a1b08b88c70b0217be80f0fd2a53b467cdb340e0dd0bc7632971d2`
+- **Admin:** `GCO7WRWUM3SQH4WRJCJJ4MSMGJXWBNO32E2PIEDQCYLVSSVWKFXSRVAN`
+- **Operator:** `GDCKKADR7H42QWQN7FSRQHI7WTJ52RNAI2BLOKXGHJBSGE3FNJ6A6XNA`
+- **Token (Native XLM SAC):** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+
+Query live vault stats directly from Stellar Testnet:
+
+```bash
+stellar contract invoke \
+  --id CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK \
+  --source-account <your-funded-testnet-identity> \
+  --network testnet \
+  -- get_stats
+```
+
 ## Deploying to Stellar Testnet
 
 Run the automated deploy script (macOS / Linux / Git Bash on Windows):

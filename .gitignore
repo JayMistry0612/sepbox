@@ -13,3 +13,6 @@ target/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Soroban auto-generated test snapshots
+**/test_snapshots/
