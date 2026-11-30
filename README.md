@@ -72,7 +72,15 @@ Execute a real cryptographic flow (`SEP-1` discovery -> `SEP-10` Ed25519 challen
 
 ```bash
 docker compose cp scripts/demo_flow.py engine:/tmp/demo_flow.py
+
+# Standard human-readable run:
 docker compose exec engine python /tmp/demo_flow.py
+
+# Structured JSON output for CI smoke tests:
+docker compose exec engine python /tmp/demo_flow.py --json
+
+# Deposit-only lifecycle (skips withdrawal):
+docker compose exec engine python /tmp/demo_flow.py --skip-withdraw
 ```
 
 Open **`http://localhost:3000`** to inspect every captured request, arm chaos fault rules (`503` outages, artificial latency, truncated JSON), or replay signed webhooks.
