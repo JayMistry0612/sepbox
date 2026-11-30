@@ -1,8 +1,15 @@
-from fastapi import FastAPI, HTTPException
+import logging
+import time
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
 from app.chaos import chaos_middleware, router as chaos_router
 from app.config import get_anchor_keypair, get_settings
-from app.db import check_database_connection
+from app.db import check_database_connection, get_db
 from app.inspector import router as inspector_router, traffic_inspector_middleware
 from app.sep1 import router as sep1_router
 from app.sep10 import router as sep10_router
@@ -67,6 +74,46 @@ def create_app() -> FastAPI:
             "stellar_network": current_settings.stellar_network_passphrase,
             "anchor_signing_public_key": keypair.public_key,
         }
+
+    @application.get("/ready")
+    def readiness_check(db: Session = Depends(get_db)) -> JSONResponse:
+        started = time.perf_counter()
+        try:
+            result = db.execute(text("SELECT 1")).scalar()
+            if result != 1:
+                raise RuntimeError(f"Unexpected SELECT 1 result: {result!r}")
+        except Exception as exc:
+            logging.getLogger("sepbox.main").error(
+                "Readiness check failed: database unreachable: %s", exc
+            )
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "checks": {
+                        "database": {
+                            "status": "error",
+                            "detail": "database_unreachable",
+                        }
+                    },
+                    "service": "sepbox-engine",
+                },
+            )
+
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "status": "ready",
+                "checks": {
+                    "database": {
+                        "status": "ok",
+                        "latency_ms": latency_ms,
+                    }
+                },
+                "service": "sepbox-engine",
+            },
+        )
 
     return application
 
