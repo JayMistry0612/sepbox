@@ -94,7 +94,7 @@ def reset_chaos_config():
 
 async def chaos_middleware(request: Request, call_next):
     path = request.url.path
-    if any(path.startswith(prefix) for prefix in PROTECTED_PREFIXES):
+    if request.method == "OPTIONS" or any(path.startswith(prefix) for prefix in PROTECTED_PREFIXES):
         return await call_next(request)
 
     with _lock:

@@ -12,56 +12,63 @@ from app.sep38 import router as sep38_router
 from app.tracing import RequestTracingMiddleware
 from app.webhooks import router as webhooks_router
 
-app = FastAPI(
-    title="SEPBox Anchor Engine",
-    version="0.5.0",
-    description="Local-first Stellar SEP Anchor & Chaos Testing Engine",
-)
-
-# Middleware executes outermost-first (last registered wraps outermost):
-# RequestTracing -> CORS -> Traffic Inspector -> Chaos -> Route
-app.middleware("http")(chaos_middleware)
-app.middleware("http")(traffic_inspector_middleware)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Request-ID", "X-SEPBox-Chaos-Injected"],
-)
-app.add_middleware(RequestTracingMiddleware)
-
-app.include_router(sep1_router)
-app.include_router(sep10_router)
-app.include_router(sep12_router)
-app.include_router(sep24_router)
-app.include_router(sep38_router)
-app.include_router(chaos_router)
-app.include_router(webhooks_router)
-app.include_router(inspector_router)
-
-
-@app.get("/health")
-def health_check() -> dict[str, str]:
+def create_app() -> FastAPI:
     settings = get_settings()
-    keypair = get_anchor_keypair()
+    application = FastAPI(
+        title="SEPBox Anchor Engine",
+        version="0.5.0",
+        description="Local-first Stellar SEP Anchor & Chaos Testing Engine",
+    )
 
-    try:
-        db_ok = check_database_connection()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Database unreachable: {exc}",
-        ) from exc
+    # Middleware executes outermost-first (last registered wraps outermost):
+    # RequestTracing -> CORS -> Traffic Inspector -> Chaos -> Route
+    application.middleware("http")(chaos_middleware)
+    application.middleware("http")(traffic_inspector_middleware)
 
-    if not db_ok:
-        raise HTTPException(status_code=503, detail="Database health query failed")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_private_network=True,
+        expose_headers=["X-Request-ID", "X-SEPBox-Chaos-Injected"],
+    )
+    application.add_middleware(RequestTracingMiddleware)
 
-    return {
-        "status": "ok",
-        "database": "connected",
-        "home_domain": settings.anchor_home_domain,
-        "stellar_network": settings.stellar_network_passphrase,
-        "anchor_signing_public_key": keypair.public_key,
-    }
+    application.include_router(sep1_router)
+    application.include_router(sep10_router)
+    application.include_router(sep12_router)
+    application.include_router(sep24_router)
+    application.include_router(sep38_router)
+    application.include_router(chaos_router)
+    application.include_router(webhooks_router)
+    application.include_router(inspector_router)
+
+    @application.get("/health")
+    def health_check() -> dict[str, str]:
+        current_settings = get_settings()
+        keypair = get_anchor_keypair()
+
+        try:
+            db_ok = check_database_connection()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Database unreachable: {exc}",
+            ) from exc
+
+        if not db_ok:
+            raise HTTPException(status_code=503, detail="Database health query failed")
+
+        return {
+            "status": "ok",
+            "database": "connected",
+            "home_domain": current_settings.anchor_home_domain,
+            "stellar_network": current_settings.stellar_network_passphrase,
+            "anchor_signing_public_key": keypair.public_key,
+        }
+
+    return application
+
+
+app = create_app()

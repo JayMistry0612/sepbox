@@ -77,6 +77,13 @@ docker compose exec engine python /tmp/demo_flow.py
 
 Open **`http://localhost:3000`** to inspect every captured request, arm chaos fault rules (`503` outages, artificial latency, truncated JSON), or replay signed webhooks.
 
+### Testing with Stellar Demo Wallet
+
+You can test SEPBox directly with the [Stellar Demo Wallet](https://github.com/stellar/stellar-demo-wallet) by running a local Demo Wallet instance (e.g. on `http://localhost:3001` or `http://localhost:3000`) and pointing its anchor home domain / discovery URL to `http://localhost:8000` (`http://localhost:8000/.well-known/stellar.toml`).
+
+- SEPBox's `CORSMiddleware` defaults to allowing `http://localhost:3000`, `http://127.0.0.1:3000`, `http://localhost:3001`, and `https://demo-wallet.stellar.org` (override via `SEPBOX_CORS_ORIGINS`), while exposing `X-Request-ID` and allowing `Authorization` / `Content-Type` headers.
+- **Mixed-content note:** Modern browsers may block HTTP requests to `http://localhost:8000` from the hosted HTTPS `https://demo-wallet.stellar.org` page. Use a locally running HTTP Demo Wallet instance (or terminate HTTPS in front of `localhost:8000`) for browser-based end-to-end runs.
+
 ---
 
 ## Protocol & Control Plane Matrix

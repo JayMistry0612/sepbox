@@ -1,9 +1,27 @@
+import json
 import logging
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from stellar_sdk import Keypair
 
 logger = logging.getLogger("sepbox.config")
+
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:3000,"
+    "http://127.0.0.1:3000,"
+    "http://localhost:3001,"
+    "https://demo-wallet.stellar.org"
+)
+
+
+def parse_cors_origins(raw: str) -> list[str]:
+    cleaned = raw.strip()
+    if not cleaned:
+        return []
+    if cleaned.startswith("["):
+        parsed = json.loads(cleaned)
+        return [str(item).strip() for item in parsed if str(item).strip()]
+    return [item.strip() for item in cleaned.split(",") if item.strip()]
 
 
 class Settings(BaseSettings):
@@ -16,8 +34,13 @@ class Settings(BaseSettings):
     jwt_secret: str = "sepbox-local-dev-jwt-secret-key-min-32-bytes"
     jwt_expiration_seconds: int = 86400
     sep10_challenge_timeout: int = 900
+    sepbox_cors_origins: str = DEFAULT_CORS_ORIGINS
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return parse_cors_origins(self.sepbox_cors_origins)
 
 
 @lru_cache

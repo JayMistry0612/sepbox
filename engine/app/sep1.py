@@ -1,8 +1,23 @@
 from fastapi import APIRouter
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from app.config import get_anchor_keypair, get_settings
 
 router = APIRouter(tags=["SEP-1"])
+
+_SEP1_CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Request-ID",
+}
+
+
+@router.options("/.well-known/stellar.toml")
+def options_stellar_toml() -> Response:
+    return Response(
+        status_code=200,
+        media_type="text/plain; charset=utf-8",
+        headers=_SEP1_CORS_HEADERS,
+    )
 
 
 @router.get("/.well-known/stellar.toml", response_class=PlainTextResponse)
@@ -37,5 +52,5 @@ desc = "Native Stellar Lumens"
     return PlainTextResponse(
         content=toml_body,
         media_type="text/plain; charset=utf-8",
-        headers={"Access-Control-Allow-Origin": "*"},
+        headers=_SEP1_CORS_HEADERS,
     )
