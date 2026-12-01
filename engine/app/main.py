@@ -115,6 +115,21 @@ def create_app() -> FastAPI:
             },
         )
 
+    @application.get("/admin/info", tags=["Admin"])
+    def admin_info() -> dict[str, object]:
+        current_settings = get_settings()
+        return {
+            "service": "sepbox-engine",
+            "version": "0.1.0",
+            "network_passphrase": current_settings.stellar_network_passphrase,
+            "supported_seps": ["SEP-1", "SEP-10", "SEP-12", "SEP-24", "SEP-38"],
+            "soroban_vault": {
+                "network": "testnet",
+                "contract_id": current_settings.soroban_contract_id,
+            },
+            "cors_origins": current_settings.cors_origins,
+        }
+
     return application
 
 

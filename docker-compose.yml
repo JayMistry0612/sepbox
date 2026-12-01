@@ -27,6 +27,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready', timeout=3).status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   inspector:
     build:
@@ -38,7 +50,8 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - engine
+      engine:
+        condition: service_healthy
 
 volumes:
   sepbox_pgdata:

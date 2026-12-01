@@ -1,6 +1,7 @@
 import json
 import logging
 from functools import lru_cache
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from stellar_sdk import Keypair
 
@@ -12,6 +13,7 @@ DEFAULT_CORS_ORIGINS = (
     "http://localhost:3001,"
     "https://demo-wallet.stellar.org"
 )
+DEFAULT_SOROBAN_CONTRACT_ID = "CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK"
 
 
 def parse_cors_origins(raw: str) -> list[str]:
@@ -35,8 +37,17 @@ class Settings(BaseSettings):
     jwt_expiration_seconds: int = 86400
     sep10_challenge_timeout: int = 900
     sepbox_cors_origins: str = DEFAULT_CORS_ORIGINS
+    soroban_contract_id: str = DEFAULT_SOROBAN_CONTRACT_ID
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator("soroban_contract_id", mode="before")
+    @classmethod
+    def _default_soroban_contract_id(cls, value: object) -> str:
+        if value is None:
+            return DEFAULT_SOROBAN_CONTRACT_ID
+        cleaned = str(value).strip()
+        return cleaned or DEFAULT_SOROBAN_CONTRACT_ID
 
     @property
     def cors_origins(self) -> list[str]:
