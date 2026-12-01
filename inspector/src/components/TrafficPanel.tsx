@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TrafficEvent } from "../types";
+import { isTextInputEvent } from "../lib/keyboard";
 import SegmentedControl from "./SegmentedControl";
-import { PlayIcon, TrashIcon } from "./Icons";
+import { CheckIcon, DownloadIcon, PlayIcon, TrashIcon } from "./Icons";
 
 interface TrafficPanelProps {
   events: TrafficEvent[];
@@ -47,16 +48,29 @@ export default function TrafficPanel({
 }: TrafficPanelProps) {
   const [prefix, setPrefix] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [exported, setExported] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Press "/" anywhere to focus search filter
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current) {
+        clearTimeout(exportTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Press "/" outside text inputs to focus search filter; Esc blurs it
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
-      ) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
+        return;
+      }
+      if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        searchInputRef.current?.blur();
+        return;
+      }
+      if (e.key === "/" && !isTextInputEvent(e)) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -77,6 +91,28 @@ export default function TrafficPanel({
     );
   });
 
+  const handleExportJson = () => {
+    if (filteredEvents.length === 0) return;
+    const payload = JSON.stringify(filteredEvents, null, 2);
+    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sepbox-traffic.json";
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    setExported(true);
+    if (exportTimerRef.current) {
+      clearTimeout(exportTimerRef.current);
+    }
+    exportTimerRef.current = setTimeout(() => setExported(false), 1500);
+  };
+
   const getStatusColor = (code: number) => {
     if (code >= 200 && code < 300) return "text-[#34D399]";
     if (code >= 400 && code < 500) return "text-[#F59E0B]";
@@ -86,7 +122,7 @@ export default function TrafficPanel({
   return (
     <div className="flex flex-col h-full bg-[#111115] text-[#F2F2EE] font-sans text-xs overflow-hidden">
       {/* 1. Header Toolbar */}
-      <div className="h-11 px-3.5 border-b border-[#1E1E24] bg-[#111115] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="min-h-11 px-3.5 py-1.5 border-b border-[#1E1E24] bg-[#111115] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5">
           <span className="font-sans font-semibold text-xs text-[#F2F2EE] tracking-tight">
             Live Traffic
@@ -110,7 +146,7 @@ export default function TrafficPanel({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Prefix Segmented Control */}
           <SegmentedControl
             options={ROUTE_FILTER_OPTIONS}
@@ -124,15 +160,17 @@ export default function TrafficPanel({
               ref={searchInputRef}
               type="text"
               placeholder="Search (/ to focus)..."
+              aria-label="Filter traffic by path, query, or status"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-[#18181E] border border-[#292932] rounded-md px-2 py-1 text-[11px] text-[#F2F2EE] placeholder-[#646472] font-mono focus:outline-none focus:border-[#3A3A47] w-32 sm:w-40 transition-colors"
+              className="bg-[#18181E] border border-[#292932] rounded-md pl-2 pr-5 py-1 text-[11px] text-[#F2F2EE] placeholder-[#646472] font-mono focus:outline-none focus:border-[#3A3A47] w-32 sm:w-40 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-1.5 top-1 text-[10px] text-[#646472] hover:text-[#F2F2EE]"
+                aria-label="Clear search filter"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#646472] hover:text-[#F2F2EE]"
               >
                 ×
               </button>
@@ -149,6 +187,26 @@ export default function TrafficPanel({
           >
             <PlayIcon className="w-3 h-3" />
             <span>{probingSuite ? "Running..." : "Run Suite"}</span>
+          </button>
+
+          {/* Restrained Export JSON Button */}
+          <button
+            type="button"
+            onClick={handleExportJson}
+            disabled={filteredEvents.length === 0}
+            className="px-2.5 py-1 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] hover:border-[#3A3A47] text-[#A0A0AD] hover:text-[#F2F2EE] font-sans text-xs font-medium transition-all inline-flex items-center gap-1.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#18181E] disabled:hover:border-[#292932] disabled:hover:text-[#A0A0AD]"
+            title={
+              filteredEvents.length === 0
+                ? "No filtered traffic events to export"
+                : `Export ${filteredEvents.length} filtered event${filteredEvents.length === 1 ? "" : "s"} as sepbox-traffic.json`
+            }
+          >
+            {exported ? (
+              <CheckIcon className="w-3 h-3 text-[#34D399]" />
+            ) : (
+              <DownloadIcon className="w-3 h-3" />
+            )}
+            <span>Export JSON</span>
           </button>
 
           {/* Clear Button */}

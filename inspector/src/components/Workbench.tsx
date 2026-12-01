@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AdminOverview, ChaosSnapshot, ProbeResult, TrafficEvent } from "../types";
 import { clearTraffic, fetchOverview, fetchTraffic, probeEndpoint } from "../lib/api";
+import { isTextInputEvent } from "../lib/keyboard";
 import ChaosPanel from "./ChaosPanel";
 import WebhooksPanel from "./WebhooksPanel";
 import TrafficPanel from "./TrafficPanel";
@@ -59,17 +60,19 @@ export default function Workbench() {
   // Global keyboard shortcuts (P to pause/resume, Esc to deselect)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      ) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
         return;
       }
-      if (e.key === "p" || e.key === "P") {
+      if (e.key === "Escape") {
+        setSelectedEvent(null);
+        return;
+      }
+      if (isTextInputEvent(e)) {
+        return;
+      }
+      if ((e.key === "p" || e.key === "P") && !e.repeat) {
         e.preventDefault();
         setAutoRefresh((prev) => !prev);
-      } else if (e.key === "Escape") {
-        setSelectedEvent(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
