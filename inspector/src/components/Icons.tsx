@@ -87,3 +87,11 @@ export function ExternalIcon({ className = "w-3.5 h-3.5" }: { className?: string
     </svg>
   );
 }
+
+export function DownloadIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 2.5v8M5 7.5l3 3 3-3M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5" />
+    </svg>
+  );
+}
