@@ -10,70 +10,111 @@ Executes a full cryptographic lifecycle against a running SEPBox Anchor Engine:
 Run inside the engine container (zero host Python setup required):
   docker compose cp scripts/demo_flow.py engine:/tmp/demo_flow.py
   docker compose exec engine python /tmp/demo_flow.py
+  docker compose exec engine python /tmp/demo_flow.py --json
+  docker compose exec engine python /tmp/demo_flow.py --skip-withdraw
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json
 import sys
-import tomllib
+from typing import Any
 
 import httpx
+import tomllib
 from stellar_sdk import Keypair, TransactionEnvelope
 
 
-def step(title: str) -> None:
-    print(f"\n=== {title} ===")
+def step(title: str, *, json_mode: bool = False) -> None:
+    if not json_mode:
+        print(f"\n=== {title} ===")
 
 
-def require_status(resp: httpx.Response, expected: int | tuple[int, ...], label: str) -> None:
+def require_status(
+    resp: httpx.Response,
+    expected: int | tuple[int, ...],
+    label: str,
+    *,
+    json_mode: bool = False,
+) -> None:
     allowed = (expected,) if isinstance(expected, int) else expected
     if resp.status_code not in allowed:
-        print(f"[FAIL] {label}: expected HTTP {allowed}, got {resp.status_code}")
-        print(resp.text)
+        out = sys.stderr if json_mode else sys.stdout
+        print(
+            f"[FAIL] {label}: expected HTTP {allowed}, got {resp.status_code}", file=out
+        )
+        print(resp.text, file=out)
         sys.exit(1)
 
 
-def run_demo(base_url: str, ngn_amount: str, xlm_withdraw_amount: str) -> None:
+def run_demo(
+    base_url: str,
+    ngn_amount: str,
+    xlm_withdraw_amount: str,
+    json_mode: bool = False,
+    skip_withdraw: bool = False,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
     base_url = base_url.rstrip("/")
     user_kp = Keypair.random()
 
-    print(f"SEPBox Anchor URL : {base_url}")
-    print(f"Ephemeral Wallet  : {user_kp.public_key}")
+    def log(msg: str = "") -> None:
+        if not json_mode:
+            print(msg)
 
-    with httpx.Client(base_url=base_url, timeout=10.0) as client:
+    def log_step(title: str) -> None:
+        step(title, json_mode=json_mode)
+
+    def check_status(
+        resp: httpx.Response, expected: int | tuple[int, ...], label: str
+    ) -> None:
+        require_status(resp, expected, label, json_mode=json_mode)
+
+    log(f"SEPBox Anchor URL : {base_url}")
+    log(f"Ephemeral Wallet  : {user_kp.public_key}")
+
+    client_cm = (
+        contextlib.nullcontext(client)
+        if client is not None
+        else httpx.Client(base_url=base_url, timeout=10.0)
+    )
+    with client_cm as active_client:
         # 1. SEP-1 Discovery
-        step("1. SEP-1 Anchor Discovery (/.well-known/stellar.toml)")
-        toml_res = client.get("/.well-known/stellar.toml")
-        require_status(toml_res, 200, "GET /.well-known/stellar.toml")
+        log_step("1. SEP-1 Anchor Discovery (/.well-known/stellar.toml)")
+        toml_res = active_client.get("/.well-known/stellar.toml")
+        check_status(toml_res, 200, "GET /.well-known/stellar.toml")
         stellar_toml = tomllib.loads(toml_res.text)
         signing_key = stellar_toml["SIGNING_KEY"]
         network_passphrase = stellar_toml["NETWORK_PASSPHRASE"]
-        print(f"Network           : {network_passphrase}")
-        print(f"Anchor Signing Key: {signing_key}")
+        log(f"Network           : {network_passphrase}")
+        log(f"Anchor Signing Key: {signing_key}")
 
         # 2. SEP-10 Real Ed25519 Web Authentication
-        step("2. SEP-10 Cryptographic Login (/auth)")
-        ch_res = client.get("/auth", params={"account": user_kp.public_key})
-        require_status(ch_res, 200, "GET /auth")
+        log_step("2. SEP-10 Cryptographic Login (/auth)")
+        ch_res = active_client.get("/auth", params={"account": user_kp.public_key})
+        check_status(ch_res, 200, "GET /auth")
         challenge_xdr = ch_res.json()["transaction"]
 
-        tx_env = TransactionEnvelope.from_xdr(challenge_xdr, network_passphrase=network_passphrase)
+        tx_env = TransactionEnvelope.from_xdr(
+            challenge_xdr, network_passphrase=network_passphrase
+        )
         tx_env.sign(user_kp)
 
-        token_res = client.post("/auth", json={"transaction": tx_env.to_xdr()})
-        require_status(token_res, 200, "POST /auth")
+        token_res = active_client.post("/auth", json={"transaction": tx_env.to_xdr()})
+        check_status(token_res, 200, "POST /auth")
         jwt_token = token_res.json()["token"]
         auth_headers = {"Authorization": f"Bearer {jwt_token}"}
-        print(f"JWT Issued        : {jwt_token[:28]}... (HS256 verified)")
+        log(f"JWT Issued        : {jwt_token[:28]}... (HS256 verified)")
 
         # 3. SEP-12 Stateful KYC Onboarding
-        step("3. SEP-12 KYC Lifecycle (/sep12/customer)")
-        kyc_initial = client.get("/sep12/customer", headers=auth_headers)
-        require_status(kyc_initial, 200, "GET /sep12/customer (initial)")
-        print(f"Initial Status    : {kyc_initial.json()['status']}")
+        log_step("3. SEP-12 KYC Lifecycle (/sep12/customer)")
+        kyc_initial = active_client.get("/sep12/customer", headers=auth_headers)
+        check_status(kyc_initial, 200, "GET /sep12/customer (initial)")
+        log(f"Initial Status    : {kyc_initial.json()['status']}")
 
-        kyc_put = client.put(
+        kyc_put = active_client.put(
             "/sep12/customer",
             json={
                 "first_name": "Amara",
@@ -82,19 +123,19 @@ def run_demo(base_url: str, ngn_amount: str, xlm_withdraw_amount: str) -> None:
             },
             headers=auth_headers,
         )
-        require_status(kyc_put, 202, "PUT /sep12/customer")
+        check_status(kyc_put, 202, "PUT /sep12/customer")
         customer_id = kyc_put.json()["id"]
 
-        kyc_verified = client.get("/sep12/customer", headers=auth_headers)
-        require_status(kyc_verified, 200, "GET /sep12/customer (verified)")
-        print(f"Customer ID       : {customer_id}")
-        print(f"Updated Status    : {kyc_verified.json()['status']}")
+        kyc_verified = active_client.get("/sep12/customer", headers=auth_headers)
+        check_status(kyc_verified, 200, "GET /sep12/customer (verified)")
+        log(f"Customer ID       : {customer_id}")
+        log(f"Updated Status    : {kyc_verified.json()['status']}")
 
         # 4. SEP-38 FX Price & Firm Quote
-        step("4. SEP-38 FX Quote (iso4217:NGN -> stellar:USDC)")
+        log_step("4. SEP-38 FX Quote (iso4217:NGN -> stellar:USDC)")
         usdc_asset = f"stellar:USDC:{signing_key}"
 
-        price_res = client.get(
+        price_res = active_client.get(
             "/sep38/price",
             params={
                 "sell_asset": "iso4217:NGN",
@@ -103,14 +144,14 @@ def run_demo(base_url: str, ngn_amount: str, xlm_withdraw_amount: str) -> None:
                 "context": "sep24",
             },
         )
-        require_status(price_res, 200, "GET /sep38/price")
+        check_status(price_res, 200, "GET /sep38/price")
         indicative = price_res.json()
-        print(
+        log(
             f"Indicative Quote  : {indicative['sell_amount']} NGN -> "
             f"{indicative['buy_amount']} USDC (fee: {indicative['fee']['total']} NGN)"
         )
 
-        quote_res = client.post(
+        quote_res = active_client.post(
             "/sep38/quote",
             json={
                 "context": "sep24",
@@ -120,62 +161,100 @@ def run_demo(base_url: str, ngn_amount: str, xlm_withdraw_amount: str) -> None:
             },
             headers=auth_headers,
         )
-        require_status(quote_res, 201, "POST /sep38/quote")
+        check_status(quote_res, 201, "POST /sep38/quote")
         quote = quote_res.json()
-        print(f"Firm Quote ID     : {quote['id']} (expires {quote['expires_at']})")
+        log(f"Firm Quote ID     : {quote['id']} (expires {quote['expires_at']})")
 
         # 5. SEP-24 Quoted Interactive Deposit
-        step("5. SEP-24 Quoted Deposit State Machine")
-        dep_init = client.post(
+        log_step("5. SEP-24 Quoted Deposit State Machine")
+        dep_init = active_client.post(
             "/sep24/transactions/deposit/interactive",
             json={"asset_code": "USDC", "quote_id": quote["id"]},
             headers=auth_headers,
         )
-        require_status(dep_init, 200, "POST /sep24/transactions/deposit/interactive")
+        check_status(dep_init, 200, "POST /sep24/transactions/deposit/interactive")
         deposit_id = dep_init.json()["id"]
-        print(f"Deposit TX ID     : {deposit_id}")
+        log(f"Deposit TX ID     : {deposit_id}")
 
         deposit_states: list[str] = ["incomplete"]
         for _ in range(4):
-            adv = client.post(f"/sep24/transactions/{deposit_id}/advance", headers=auth_headers)
-            require_status(adv, 200, "POST /sep24/transactions/{id}/advance (deposit)")
+            adv = active_client.post(
+                f"/sep24/transactions/{deposit_id}/advance", headers=auth_headers
+            )
+            check_status(adv, 200, "POST /sep24/transactions/{id}/advance (deposit)")
             deposit_states.append(adv.json()["transaction"]["status"])
 
-        dep_final = client.get("/sep24/transaction", params={"id": deposit_id}, headers=auth_headers)
-        require_status(dep_final, 200, "GET /sep24/transaction (deposit)")
+        dep_final = active_client.get(
+            "/sep24/transaction", params={"id": deposit_id}, headers=auth_headers
+        )
+        check_status(dep_final, 200, "GET /sep24/transaction (deposit)")
         dep_tx = dep_final.json()["transaction"]
-        print(f"Transitions       : {' -> '.join(deposit_states)}")
-        print(f"Stellar TX Hash   : {dep_tx['stellar_transaction_id']}")
+        log(f"Transitions       : {' -> '.join(deposit_states)}")
+        log(f"Stellar TX Hash   : {dep_tx['stellar_transaction_id']}")
+
+        result: dict[str, Any] = {
+            "wallet_public_key": user_kp.public_key,
+            "customer_id": customer_id,
+            "quote_id": quote["id"],
+            "deposit_id": deposit_id,
+            "deposit_states": deposit_states,
+        }
 
         # 6. SEP-24 Interactive Withdrawal
-        step("6. SEP-24 Withdrawal State Machine (XLM)")
-        wd_init = client.post(
-            "/sep24/transactions/withdraw/interactive",
-            json={"asset_code": "XLM", "amount": xlm_withdraw_amount},
-            headers=auth_headers,
+        if not skip_withdraw:
+            log_step("6. SEP-24 Withdrawal State Machine (XLM)")
+            wd_init = active_client.post(
+                "/sep24/transactions/withdraw/interactive",
+                json={"asset_code": "XLM", "amount": xlm_withdraw_amount},
+                headers=auth_headers,
+            )
+            check_status(wd_init, 200, "POST /sep24/transactions/withdraw/interactive")
+            withdraw_id = wd_init.json()["id"]
+
+            wd_states: list[str] = ["incomplete"]
+            for _ in range(4):
+                adv = active_client.post(
+                    f"/sep24/transactions/{withdraw_id}/advance", headers=auth_headers
+                )
+                check_status(
+                    adv, 200, "POST /sep24/transactions/{id}/advance (withdrawal)"
+                )
+                wd_states.append(adv.json()["transaction"]["status"])
+
+            wd_final = active_client.get(
+                "/sep24/transaction", params={"id": withdraw_id}, headers=auth_headers
+            )
+            check_status(wd_final, 200, "GET /sep24/transaction (withdrawal)")
+            wd_tx = wd_final.json()["transaction"]
+            log(f"Withdrawal TX ID  : {withdraw_id}")
+            log(f"Anchor Memo (ID)  : {wd_tx['withdraw_memo']}")
+            log(f"Transitions       : {' -> '.join(wd_states)}")
+
+            result["withdraw_id"] = withdraw_id
+            result["withdraw_states"] = wd_states
+
+            log(
+                "\n[OK] Full SEP-1 -> SEP-10 -> SEP-12 -> SEP-38 -> SEP-24 lifecycle completed."
+            )
+        else:
+            log(
+                "\n[OK] Full SEP-1 -> SEP-10 -> SEP-12 -> SEP-38 -> SEP-24 deposit flow completed."
+            )
+
+        log(
+            "Open http://localhost:3000 to inspect every captured request in the workbench."
         )
-        require_status(wd_init, 200, "POST /sep24/transactions/withdraw/interactive")
-        withdraw_id = wd_init.json()["id"]
 
-        wd_states: list[str] = ["incomplete"]
-        for _ in range(4):
-            adv = client.post(f"/sep24/transactions/{withdraw_id}/advance", headers=auth_headers)
-            require_status(adv, 200, "POST /sep24/transactions/{id}/advance (withdrawal)")
-            wd_states.append(adv.json()["transaction"]["status"])
+        if json_mode:
+            print(json.dumps(result, indent=2))
 
-        wd_final = client.get("/sep24/transaction", params={"id": withdraw_id}, headers=auth_headers)
-        require_status(wd_final, 200, "GET /sep24/transaction (withdrawal)")
-        wd_tx = wd_final.json()["transaction"]
-        print(f"Withdrawal TX ID  : {withdraw_id}")
-        print(f"Anchor Memo (ID)  : {wd_tx['withdraw_memo']}")
-        print(f"Transitions       : {' -> '.join(wd_states)}")
-
-        print("\n[OK] Full SEP-1 -> SEP-10 -> SEP-12 -> SEP-38 -> SEP-24 lifecycle completed.")
-        print("Open http://localhost:3000 to inspect every captured request in the workbench.")
+        return result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run a live end-to-end Stellar SEP flow against SEPBox.")
+    parser = argparse.ArgumentParser(
+        description="Run a live end-to-end Stellar SEP flow against SEPBox."
+    )
     parser.add_argument(
         "--base-url",
         default="http://localhost:8000",
@@ -191,8 +270,24 @@ def main() -> None:
         default="250",
         help="XLM amount for the SEP-24 withdrawal flow (default: 250)",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Suppress step banners and print a single valid JSON object to stdout",
+    )
+    parser.add_argument(
+        "--skip-withdraw",
+        action="store_true",
+        help="Run only the deposit flow (skip SEP-24 withdrawal)",
+    )
     args = parser.parse_args()
-    run_demo(args.base_url, args.ngn_amount, args.xlm_amount)
+    run_demo(
+        base_url=args.base_url,
+        ngn_amount=args.ngn_amount,
+        xlm_withdraw_amount=args.xlm_amount,
+        json_mode=args.json,
+        skip_withdraw=args.skip_withdraw,
+    )
 
 
 if __name__ == "__main__":
