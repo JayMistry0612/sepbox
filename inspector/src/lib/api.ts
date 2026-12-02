@@ -1,4 +1,5 @@
 import {
+  AdminInfo,
   AdminOverview,
   ChaosConfigUpdate,
   ChaosSnapshot,
@@ -8,6 +9,51 @@ import {
   WebhookDelivery,
   WebhookSubscription,
 } from "../types";
+import {
+  clearSandboxTraffic,
+  createSandboxWebhook,
+  deleteSandboxWebhook,
+  getSandboxAdminInfo,
+  getSandboxChaos,
+  getSandboxDeliveries,
+  getSandboxHealth,
+  getSandboxOverview,
+  getSandboxTraffic,
+  getSandboxWebhooks,
+  replaySandboxDelivery,
+  resetSandboxChaos,
+  simulateSandboxProbe,
+  updateSandboxChaos,
+} from "./sandbox";
+
+export type EngineMode = "connecting" | "live" | "sandbox";
+
+const DEFAULT_TIMEOUT_MS = 1500;
+
+let currentMode: EngineMode = "connecting";
+let initialProbePromise: Promise<EngineMode> | null = null;
+const modeListeners = new Set<(mode: EngineMode) => void>();
+
+function setEngineMode(mode: EngineMode) {
+  if (currentMode === mode) return;
+  currentMode = mode;
+  for (const listener of modeListeners) {
+    listener(mode);
+  }
+}
+
+export function getEngineMode(): EngineMode {
+  return currentMode;
+}
+
+export function subscribeEngineMode(
+  listener: (mode: EngineMode) => void
+): () => void {
+  modeListeners.add(listener);
+  return () => {
+    modeListeners.delete(listener);
+  };
+}
 
 export function getEngineUrl(): string {
   const url = process.env.NEXT_PUBLIC_ENGINE_URL;
@@ -17,61 +63,179 @@ export function getEngineUrl(): string {
   return url.replace(/\/+$/, "");
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const baseUrl = getEngineUrl();
-  const url = `${baseUrl}${path}`;
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      Accept: "application/json",
-      ...(options.headers || {}),
-    },
-    cache: "no-store",
-  });
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  if (!res.ok) {
-    let errorDetail = `HTTP ${res.status} ${res.statusText}`;
-    try {
-      const errJson = await res.json();
-      if (errJson && typeof errJson === "object") {
-        if ("error" in errJson) errorDetail = String(errJson.error);
-        else if ("detail" in errJson) errorDetail = String(errJson.detail);
-      }
-    } catch {
-      // ignore json parse error on non-json error responses
-    }
-    throw new Error(errorDetail);
+function isNetworkFailure(err: unknown): boolean {
+  if (err instanceof TypeError) return true;
+  if (err instanceof DOMException && err.name === "AbortError") return true;
+  if (err instanceof Error && err.name === "AbortError") return true;
+  return false;
+}
+
+async function ensureEngineReachable(): Promise<EngineMode> {
+  if (currentMode !== "connecting") {
+    return currentMode;
+  }
+  if (initialProbePromise) {
+    return initialProbePromise;
   }
 
-  return (await res.json()) as T;
+  initialProbePromise = (async () => {
+    const url = `${getEngineUrl()}/admin/info`;
+    try {
+      const res = await fetchWithTimeout(
+        url,
+        { headers: { Accept: "application/json" } },
+        DEFAULT_TIMEOUT_MS
+      );
+      if (res.ok) {
+        setEngineMode("live");
+        return "live" as const;
+      }
+      setEngineMode("live");
+      return "live" as const;
+    } catch {
+      setEngineMode("sandbox");
+      return "sandbox" as const;
+    } finally {
+      initialProbePromise = null;
+    }
+  })();
+
+  return initialProbePromise;
+}
+
+export async function retryLiveConnection(): Promise<EngineMode> {
+  currentMode = "connecting";
+  initialProbePromise = null;
+  return ensureEngineReachable();
+}
+
+async function requestOrSandbox<T>(
+  path: string,
+  options: RequestInit,
+  sandboxFallback: () => T
+): Promise<T> {
+  const mode = await ensureEngineReachable();
+  if (mode === "sandbox") {
+    return sandboxFallback();
+  }
+
+  const url = `${getEngineUrl()}${path}`;
+  try {
+    const res = await fetchWithTimeout(url, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.headers || {}),
+      },
+    });
+
+    setEngineMode("live");
+
+    if (!res.ok) {
+      let errorDetail = `HTTP ${res.status} ${res.statusText}`;
+      try {
+        const errJson = await res.json();
+        if (errJson && typeof errJson === "object") {
+          if ("error" in errJson) errorDetail = String(errJson.error);
+          else if ("detail" in errJson) errorDetail = String(errJson.detail);
+        }
+      } catch {
+        // ignore parse errors on non-JSON error payloads
+      }
+      throw new Error(errorDetail);
+    }
+
+    return (await res.json()) as T;
+  } catch (err: unknown) {
+    if (isNetworkFailure(err)) {
+      setEngineMode("sandbox");
+      return sandboxFallback();
+    }
+    throw err;
+  }
+}
+
+export async function fetchAdminInfo(): Promise<AdminInfo> {
+  const mode = await ensureEngineReachable();
+  if (mode === "sandbox") {
+    return getSandboxAdminInfo();
+  }
+
+  const url = `${getEngineUrl()}/admin/info`;
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: "application/json" } },
+      DEFAULT_TIMEOUT_MS
+    );
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    }
+    setEngineMode("live");
+    return (await res.json()) as AdminInfo;
+  } catch (err: unknown) {
+    if (isNetworkFailure(err)) {
+      setEngineMode("sandbox");
+      return getSandboxAdminInfo();
+    }
+    throw err;
+  }
 }
 
 export async function fetchOverview(): Promise<AdminOverview> {
-  return request<AdminOverview>("/admin/overview");
+  return requestOrSandbox<AdminOverview>(
+    "/admin/overview",
+    {},
+    getSandboxOverview
+  );
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  return request<HealthResponse>("/health");
+  return requestOrSandbox<HealthResponse>("/health", {}, getSandboxHealth);
 }
 
 export async function fetchChaos(): Promise<ChaosSnapshot> {
-  return request<ChaosSnapshot>("/admin/chaos");
+  return requestOrSandbox<ChaosSnapshot>("/admin/chaos", {}, getSandboxChaos);
 }
 
 export async function updateChaos(
   config: ChaosConfigUpdate
 ): Promise<ChaosSnapshot> {
-  return request<ChaosSnapshot>("/admin/chaos", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(config),
-  });
+  return requestOrSandbox<ChaosSnapshot>(
+    "/admin/chaos",
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    },
+    () => updateSandboxChaos(config)
+  );
 }
 
 export async function resetChaos(): Promise<ChaosSnapshot> {
-  return request<ChaosSnapshot>("/admin/chaos/reset", {
-    method: "POST",
-  });
+  return requestOrSandbox<ChaosSnapshot>(
+    "/admin/chaos/reset",
+    { method: "POST" },
+    resetSandboxChaos
+  );
 }
 
 export async function fetchTraffic(
@@ -84,19 +248,27 @@ export async function fetchTraffic(
   }
   params.set("limit", String(limit));
   const query = params.toString() ? `?${params.toString()}` : "";
-  return request<TrafficLogResponse>(`/admin/traffic${query}`);
+  return requestOrSandbox<TrafficLogResponse>(`/admin/traffic${query}`, {}, () =>
+    getSandboxTraffic(prefix, limit)
+  );
 }
 
 export async function clearTraffic(): Promise<{ status: string; count: number }> {
-  return request<{ status: string; count: number }>("/admin/traffic", {
-    method: "DELETE",
-  });
+  return requestOrSandbox<{ status: string; count: number }>(
+    "/admin/traffic",
+    { method: "DELETE" },
+    clearSandboxTraffic
+  );
 }
 
 export async function fetchWebhooks(): Promise<{
   subscriptions: WebhookSubscription[];
 }> {
-  return request<{ subscriptions: WebhookSubscription[] }>("/admin/webhooks");
+  return requestOrSandbox<{ subscriptions: WebhookSubscription[] }>(
+    "/admin/webhooks",
+    {},
+    getSandboxWebhooks
+  );
 }
 
 export async function createWebhook(data: {
@@ -105,24 +277,33 @@ export async function createWebhook(data: {
   events?: string[];
   enabled?: boolean;
 }): Promise<WebhookSubscription> {
-  return request<WebhookSubscription>("/admin/webhooks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url: data.url,
-      secret: data.secret || undefined,
-      events: data.events && data.events.length > 0 ? data.events : ["sep24.transaction.updated"],
-      enabled: data.enabled ?? true,
-    }),
-  });
+  return requestOrSandbox<WebhookSubscription>(
+    "/admin/webhooks",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: data.url,
+        secret: data.secret || undefined,
+        events:
+          data.events && data.events.length > 0
+            ? data.events
+            : ["sep24.transaction.updated"],
+        enabled: data.enabled ?? true,
+      }),
+    },
+    () => createSandboxWebhook(data)
+  );
 }
 
 export async function deleteWebhook(
   id: string
 ): Promise<{ status: string; id: string }> {
-  return request<{ status: string; id: string }>(`/admin/webhooks/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
+  return requestOrSandbox<{ status: string; id: string }>(
+    `/admin/webhooks/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+    () => deleteSandboxWebhook(id)
+  );
 }
 
 export async function fetchDeliveries(
@@ -134,31 +315,39 @@ export async function fetchDeliveries(
   if (transactionId && transactionId.trim() !== "") {
     params.set("transaction_id", transactionId.trim());
   }
-  return request<{ deliveries: WebhookDelivery[] }>(
-    `/admin/webhooks/deliveries?${params.toString()}`
+  return requestOrSandbox<{ deliveries: WebhookDelivery[] }>(
+    `/admin/webhooks/deliveries?${params.toString()}`,
+    {},
+    () => getSandboxDeliveries(limit, transactionId)
   );
 }
 
 export async function replayDelivery(id: string): Promise<WebhookDelivery> {
-  return request<WebhookDelivery>(
+  return requestOrSandbox<WebhookDelivery>(
     `/admin/webhooks/deliveries/${encodeURIComponent(id)}/replay`,
-    {
-      method: "POST",
-    }
+    { method: "POST" },
+    () => replaySandboxDelivery(id)
   );
 }
 
 export async function probeEndpoint(path: string): Promise<ProbeResult> {
   const baseUrl = getEngineUrl();
+  const mode = await ensureEngineReachable();
+  if (mode === "sandbox") {
+    return simulateSandboxProbe(path, baseUrl);
+  }
+
   const targetUrl = `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
   const start = performance.now();
   const timestamp = new Date().toISOString();
 
   try {
-    const res = await fetch(targetUrl, {
-      method: "GET",
-      cache: "no-store",
-    });
+    const res = await fetchWithTimeout(
+      targetUrl,
+      { method: "GET" },
+      12000
+    );
+    setEngineMode("live");
     const durationMs = Math.round((performance.now() - start) * 100) / 100;
     const headers: Record<string, string> = {};
     res.headers.forEach((value, key) => {
@@ -169,8 +358,8 @@ export async function probeEndpoint(path: string): Promise<ProbeResult> {
     const chaosInjected = headers["x-sepbox-chaos-injected"] === "true";
 
     const text = await res.text();
-    // Cap at 8KB for UI rendering performance
-    const previewText = text.length > 8192 ? text.slice(0, 8192) + "\n...[truncated at 8KB]" : text;
+    const previewText =
+      text.length > 8192 ? text.slice(0, 8192) + "\n...[truncated at 8KB]" : text;
     let isJson = false;
     let formattedBody = previewText;
     try {
@@ -195,6 +384,10 @@ export async function probeEndpoint(path: string): Promise<ProbeResult> {
       chaosInjected,
     };
   } catch (err: unknown) {
+    if (isNetworkFailure(err)) {
+      setEngineMode("sandbox");
+      return simulateSandboxProbe(path, baseUrl);
+    }
     const durationMs = Math.round((performance.now() - start) * 100) / 100;
     const msg = err instanceof Error ? err.message : String(err);
     return {
@@ -222,7 +415,8 @@ export function generateCurl(params: {
 }): string {
   const engineUrl = getEngineUrl();
   const fullPath = params.path.startsWith("/") ? params.path : `/${params.path}`;
-  const queryStr = params.query && params.query.trim() ? `?${params.query.trim()}` : "";
+  const queryStr =
+    params.query && params.query.trim() ? `?${params.query.trim()}` : "";
   const fullUrl = `${engineUrl}${fullPath}${queryStr}`;
 
   let cmd = `curl -X ${params.method.toUpperCase()} "${fullUrl}"`;
@@ -233,7 +427,11 @@ export function generateCurl(params: {
       }
     }
   }
-  if (params.body && params.method.toUpperCase() !== "GET" && params.method.toUpperCase() !== "HEAD") {
+  if (
+    params.body &&
+    params.method.toUpperCase() !== "GET" &&
+    params.method.toUpperCase() !== "HEAD"
+  ) {
     cmd += ` \\\n  -d '${params.body.replace(/'/g, "'\\''")}'`;
   }
   return cmd;

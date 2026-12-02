@@ -4,6 +4,20 @@ export interface AnchorInfo {
   signing_public_key: string;
 }
 
+export interface SorobanVaultInfo {
+  network: string;
+  contract_id: string;
+}
+
+export interface AdminInfo {
+  service: string;
+  version: string;
+  network_passphrase: string;
+  supported_seps: string[];
+  soroban_vault: SorobanVaultInfo;
+  cors_origins: string[];
+}
+
 export interface OverviewCounts {
   sep12_customers: number;
   sep38_quotes: number;
@@ -48,6 +62,7 @@ export interface AdminOverview {
 
 export interface TrafficEvent {
   id: string;
+  request_id?: string;
   timestamp: string;
   method: string;
   path: string;

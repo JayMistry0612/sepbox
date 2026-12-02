@@ -1,64 +1,81 @@
-# SEPBox Inspector — Design System V2 (Stripe Workbench / Vercel Logs Architecture)
+# SEPBox Inspector — Workbench Design Contract
 
-Goal: Indistinguishable from a senior-designed developer instrument. Zero dead voids, strict visual hierarchy (Primary Stream leads; Control Bay supports subtly), crisp sans-vs-mono typography separation, and tactile affordances on every interactive control.
+> **Scope:** Authoritative visual and component specification for `inspector/`. Every Stage 1 and Stage 2 change must conform to this contract.
 
-## 1. Surface Elevation & Color Hierarchy (3 Distinct Layers)
-- Layer 0 (Deep Chrome / Recessed Tracks / Top Bar): `#09090B`
-- Layer 1 (Secondary Sidebars — Control Bay & Inspector Pane): `#0D0D10`
-- Layer 2 (Primary Focus Stage — Center Live Traffic Stream): `#111115`
-- Layer 3 (Interactive Controls / Elevated Cards / Active Segments): `#18181E`
-- Layer 4 (Hover / Selected Row): `#202028`
-- Hairline Dividers: `#1E1E24` (structural panes), `#292932` (interactive control borders), `#3A3A47` (hover/focus border)
-- Tactile Micro-Highlight (Key Craft Detail): Apply subtle top specular highlight `shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]` on elevated buttons, active segmented pills, and primary cards so controls feel physical rather than flat.
-- Typography Colors:
-  - Primary: `#F2F2EE`
-  - Secondary: `#A0A0AD`
-  - Muted: `#646472`
-- Semantic Accents (STRICT RESTRAINT):
-  - Connected / 2xx: `#34D399` (6px dot or text tint only)
-  - Chaos Armed / 4xx: `#F59E0B` (NEVER show orange/amber text on presets when Chaos is disabled/standby!)
-  - Error / 5xx / Offline: `#F87171`
-- FORBIDDEN: Any `slate-*`, `cyan-*`, `sky-*`, `purple-*`, `violet-*`, `indigo-*` classes, native `<select>`, unstyled checkboxes, or loud full-width bright white CTA bars in secondary panels.
+---
 
-## 2. Typography Separation (Crucial)
-- **UI Sans (`font-sans`)**: ALL section titles, labels, helper copy, tab names, button text (`Apply Rules`, `Run Probe Suite`, `Copy cURL`), empty-state headings.
-- **Technical Mono (`font-mono tabular-nums`)**: ONLY routes (`/sep24/info`), HTTP methods (`GET`, `POST`), status codes (`200`, `503`), timestamps (`12:34:02`), latencies (`6.2ms`), counters, Stellar `G...` keys, and response payloads.
+## 1. Reference Density & Structural Philosophy
 
-## 3. Spatial Layout (Full Viewport, Zero Dead Voids)
-1. **Top Command Bar (`h-12`, `bg-[#09090B]`, `border-b border-[#1E1E24]`):**
-   - 2px `#F59E0B` top edge accent ONLY when Chaos is armed.
-   - Left: Crisp geometric SVG mark + `SEPBox` (sans semibold) + subtle divider + `Inspector` + live status pill (`ONLINE` with 6px green dot) + compact network badge (`Testnet`).
-   - Right: Copyable Anchor Signer key (`G...` with copy icon + check state) + Global Chaos indicator pill (`Chaos Standby` neutral vs `Chaos Armed` amber).
-2. **Full-Width Telemetry Ribbon (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`, `bg-[#0B0B0E]`, `border-b border-[#1E1E24]`, `divide-x divide-[#1E1E24]`):**
-   - Must span 100% of viewport width evenly (NO clustering on the left).
-   - Each cell: clean sans uppercase muted label (`10px`, `tracking-[0.06em]`) on top, crisp `18px` `font-mono tabular-nums` number below, with subtle inline sub-caption (`registered`, `firm`, `tracked`, `active`, `dispatched`, plus a 2px fill bar for `buffer x/200`).
-3. **Main 3-Pane Master-Detail Workspace (`grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)_360px] xl:grid-cols-[344px_minmax(0,1fr)_400px]`, `min-h-[calc(100vh-104px)]`, `divide-y lg:divide-y-0 lg:divide-x divide-[#1E1E24]`):**
-   - **Pane 1 — Left Control Bay (`bg-[#0D0D10]`, Secondary Weight):**
-     - Segmented top tab bar (`Chaos` | `Webhooks`) inside a recessed track.
-     - **Chaos Tab**:
-       - Master `Fault Injection` switch card (neutral when standby; subtle amber border tint ONLY when armed).
-       - 3 compact Preset chips (`503 Outage`, `1200ms Delay`, `Corrupt JSON`) — neutral zinc at rest, subtle hover elevation + crisp left icon; NEVER amber unless actively matching current armed config.
-       - **Recessed Track Segmented Controls** (`bg-[#08080A] p-1 rounded-md border border-[#1E1E24]`) for Target Prefix (`/sep`, `/sep24`, `/sep38`, `/sep12`, `/auth`) and HTTP Status (`429`, `500`, `502`, `503`, `504`). Active segment gets `bg-[#1E1E26] border border-[#32323E] text-[#F2F2EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]`.
-       - Sleek custom sliders for Latency and Error Rate with live `tabular-nums` badges.
-       - Compact `Truncate / Corrupt JSON` switch row + Error Message input.
-       - **Restrained Action Bar**: `Apply Rules` is a subtle elevated zinc button (`bg-[#1C1C22] border border-[#2E2E38]`) when clean, and shifts to crisp bone-white (`bg-[#F2F2EE] text-[#09090B]`) ONLY when the form has unsaved (`dirty`) changes, alongside a quiet `Reset` button.
-       - Directly below (NO huge empty vertical gap): compact 3-column inline telemetry box (`Inspected`, `Errors`, `Delays`).
-     - **Webhooks Tab**: Clean URL input + subtle subscribe button, one-time secret reveal with copy icon, hairline subscriptions list, and deliveries list with Replay trigger.
-   - **Pane 2 — Center Live Traffic Stream (`bg-[#111115]`, Primary Focus Stage):**
-     - Header bar: `Live Traffic` title (sans semibold), clickable **Pause / Live** polling toggle pill with dot, compact filter tabs (`All`, `/sep24`, `/sep38`, `/sep12`, `/auth`), search input (`/` shortcut), `Run Suite` primary action button (with play icon), and `Clear` icon button.
-     - Compact Quick Probe Action Strip: Tactile buttons with inline Play icon + `GET` badge + route (`/sep24/info`, `/sep38/info`, `stellar.toml`, `/health`) + hover border lift so they unmistakably afford clicking.
-     - **Dense Scannable Table**: Compact widths (`TIME`, `METHOD`, `ENDPOINT` flex-grow, `STATUS`, `LATENCY` with mini inline latency bar, `FLAG`). Clicking any row selects it (`bg-[#1C1C24]` with a crisp `2px` left accent bar).
-     - **Actionable Empty State (When 0 Events)**: Never leave a giant empty black box! Render a centered, refined **Protocol Quick-Start Card** (`max-w-lg`) with subtle grid framing explaining the engine is listening on `localhost:8000`, featuring:
-       - A crisp primary button: **`Run Probe Suite (4 Requests)`** (fires `/.well-known/stellar.toml`, `/health`, `/sep24/info`, `/sep38/info` sequentially so the table & inspector instantly come alive).
-       - 3 clickable individual scenario rows with play icons (`Inspect SEP-1 Discovery`, `Check SEP-24 Capabilities`, `Fetch SEP-38 FX Price`).
-   - **Pane 3 — Right Docked Inspector Pane (`bg-[#0D0D10]`, Always Populated):**
-     - **When a request row IS selected:**
-       - Header with `METHOD` + `PATH` + close (`×` / `Esc`) button.
-       - Summary grid: Status badge, Latency (`ms`) + visual proportion bar, Timestamp, Chaos Injection status (`Clean` vs `Injected`), Content-Type.
-       - Formatted **Response Payload** viewer (pretty-prints JSON automatically if valid JSON, or clean raw monospace for TOML/corrupt chaos JSON) + subtle note if the event came from an external client without captured body.
-       - Footer action bar with **`Copy as cURL`** (with copy-check micro-feedback) and **`Replay Request`** (re-fires GET probes directly from the inspector).
-     - **When NO request row is selected (Default State — Zero Dead Space):**
-       - Displays **`Anchor Directory`** — clean read-only specification of the running local anchor:
-         - Anchor Signing Key (full truncated view + Copy), Home Domain, Network Passphrase.
-         - Interactive list of live SEP endpoints (`SEP-1 Discovery`, `SEP-10 Web Auth`, `SEP-12 KYC`, `SEP-24 Interactive`, `SEP-38 FX Quotes`) showing exact URLs with 1-click **Copy URL** and (for GET routes) **Fire Probe** icon buttons.
-         - Compact keyboard shortcuts legend (`/` Filter · `P` Pause · `Esc` Deselect).
+- **Reference Aesthetics:** Vercel Logs / Stripe Workbench.
+- **High-Density Scannability:** Compact control heights (`28px` segmented controls, `44px` top telemetry bar, tight tabular rows) with zero decorative filler.
+- **Hairline Structural Borders:** Use crisp `1px` borders (`#222228` subtle, `#2E2E36` strong) to divide panes, panels, and interactive controls. Zero drop-shadow card stacks.
+- **Sharp Geometry:** Tight radii (`3px`–`6px` / `rounded-sm`–`rounded-md`). Never use `rounded-2xl` or pill-heavy SaaS bloat.
+
+---
+
+## 2. Color Tokens
+
+Defined in `src/app/globals.css` via Tailwind v4 `@theme inline`.
+
+### Surfaces
+| Token | Hex | Tailwind Class | Usage |
+| :--- | :--- | :--- | :--- |
+| Canvas | `#09090B` | `bg-canvas` | App root background, top telemetry bar, deep code blocks |
+| Panel | `#111114` | `bg-panel` | Primary pane containers, table surfaces, dialogs |
+| Elevated / Hover | `#18181C` | `bg-elevated` / `hover:bg-elevated` | Active tabs, row hover, interactive pills, control inputs |
+
+### Borders
+| Token | Hex | Tailwind Class | Usage |
+| :--- | :--- | :--- | :--- |
+| Subtle Border | `#222228` | `border-border-subtle` | Pane dividers, table row hairlines, resting buttons/inputs |
+| Strong Border | `#2E2E36` | `border-border-strong` | Hover/focus borders, active tab triggers, dialog frames |
+
+### Text
+| Token | Hex | Tailwind Class | Usage |
+| :--- | :--- | :--- | :--- |
+| Primary | `#F2F2EE` | `text-text-primary` | Headings, active labels, endpoint paths, primary values |
+| Secondary | `#A1A1AA` | `text-text-secondary` | Supporting copy, inactive tabs, latencies, secondary metadata |
+| Muted | `#63636E` | `text-text-muted` | Section micro-labels, timestamps, idle indicators, placeholders |
+
+### Brand & Semantic Status
+| Token | Hex | Tailwind Class | Usage |
+| :--- | :--- | :--- | :--- |
+| Brand Accent | `#C85228` | `bg-accent` / `text-accent` | SEPBox cube mark, primary brand highlights, active switches |
+| Brand Accent Hover | `#F27A4B` | `hover:bg-accent-hover` | Interactive hover states on brand-accented controls |
+| 2xx Success | `#10B981` | `text-status-2xx` | `2xx` HTTP codes, `LIVE ENGINE` indicator, healthy webhooks |
+| 4xx / Chaos Armed | `#F59E0B` | `text-status-4xx` / `text-chaos-armed` | `4xx` HTTP codes, Chaos `ARMED` state, sandbox warnings |
+| 5xx Error | `#EF4444` | `text-status-5xx` | `5xx` HTTP codes, failed webhook deliveries, error counts |
+
+---
+
+## 3. Typography
+
+- **UI Chrome:** `Geist` (`--font-geist`, mapped to `font-sans`) for navigation, labels, controls, and descriptions.
+- **Technical Data:** `JetBrains Mono` (`--font-jetbrains-mono`, mapped to `font-mono`) with `font-variant-numeric: tabular-nums` (`.mono-data` / `.tabular-nums`) for:
+  - HTTP methods & status codes
+  - Request latencies & timestamps
+  - `X-Request-ID` & UUIDs
+  - Stellar `G...` signing keys & `C...` Soroban contract IDs
+  - JSON payloads, TOML output, and cURL commands
+
+---
+
+## 4. Component Primitives
+
+All interactive primitives must use **Radix UI** + **`lucide-react`** (`14px`–`16px`, `strokeWidth={1.75}`):
+- **Switches:** `@radix-ui/react-switch` (`src/components/Switch.tsx`) — compact `16px × 28px` track.
+- **Segmented Controls / Tabs:** `@radix-ui/react-tabs` (`src/components/SegmentedControl.tsx`) — `h-7` (`28px`) container with `1px` border.
+- **Sliders:** `@radix-ui/react-slider` (`src/components/Slider.tsx`) — hairline `2px` track, `12px` crisp thumb.
+- **Modals & Drawers:** `@radix-ui/react-dialog` (`src/components/ProbeModal.tsx`, `src/components/RequestDrawer.tsx`) — accessible focus trap, `Esc` dismiss, `1px` border, opaque `#09090B/80` scrim (no heavy blur).
+- **Tooltips:** `@radix-ui/react-tooltip` for compact badge/contract metadata hints.
+- **Brand Mark Only:** Only the SEPBox isometric cube mark (`SepboxCubeMark` in `src/components/Icons.tsx`) may be rendered as a custom inline SVG.
+
+---
+
+## 5. Banned Anti-Patterns
+
+- **No floating KPI stat card strips** (all top-level metrics live inline inside the `44px` telemetry bar).
+- **No purple, cyan, or neon gradients** anywhere in backgrounds, buttons, or borders.
+- **No glowing borders or heavy drop shadows** (`shadow-xl`, `box-shadow` glows).
+- **No `rounded-2xl` bloat** on containers or cards.
+- **No hand-rolled raw `<div>` modals, `<input type="range">` sliders, raw `role="switch"` buttons, or custom inline SVG UI icons.**

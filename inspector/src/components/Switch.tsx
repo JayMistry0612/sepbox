@@ -1,11 +1,15 @@
 "use client";
 
+import * as SwitchPrimitive from "@radix-ui/react-switch";
+import { cn } from "../lib/cn";
+
 interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
   armedColor?: boolean;
   disabled?: boolean;
+  className?: string;
 }
 
 export default function Switch({
@@ -14,30 +18,32 @@ export default function Switch({
   label,
   armedColor = false,
   disabled = false,
+  className,
 }: SwitchProps) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <SwitchPrimitive.Root
+      checked={checked}
+      onCheckedChange={onChange}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3A3A47] disabled:cursor-not-allowed disabled:opacity-40 ${
-        checked
-          ? armedColor
-            ? "bg-[#F59E0B] border-[#F59E0B]"
-            : "bg-[#F2F2EE] border-[#F2F2EE]"
-          : "bg-[#141418] border-[#292932]"
-      }`}
+      aria-label={label || "Toggle"}
+      className={cn(
+        "peer inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong",
+        "disabled:cursor-not-allowed disabled:opacity-40",
+        "data-[state=unchecked]:bg-canvas data-[state=unchecked]:border-border-strong",
+        armedColor
+          ? "data-[state=checked]:bg-chaos-armed data-[state=checked]:border-chaos-armed"
+          : "data-[state=checked]:bg-accent data-[state=checked]:border-accent",
+        className
+      )}
     >
-      <span className="sr-only">{label || "Toggle"}</span>
-      <span
-        className={`pointer-events-none block h-4 w-4 rounded-full transition-transform ${
-          checked
-            ? "translate-x-4 bg-[#09090B]"
-            : "translate-x-0.5 bg-[#646472]"
-        }`}
+      <SwitchPrimitive.Thumb
+        className={cn(
+          "pointer-events-none block h-3 w-3 rounded-full transition-transform",
+          "data-[state=checked]:translate-x-3 data-[state=checked]:bg-canvas",
+          "data-[state=unchecked]:translate-x-0.5 data-[state=unchecked]:bg-text-muted"
+        )}
       />
-    </button>
+    </SwitchPrimitive.Root>
   );
 }

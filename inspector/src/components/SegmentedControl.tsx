@@ -1,11 +1,15 @@
 "use client";
 
+import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { cn } from "../lib/cn";
+
 interface SegmentedControlProps<T extends string | number> {
   options: { label: string; value: T }[];
   value: T;
   onChange: (val: T) => void;
   size?: "sm" | "xs";
   className?: string;
+  ariaLabel?: string;
 }
 
 export default function SegmentedControl<T extends string | number>({
@@ -13,33 +17,42 @@ export default function SegmentedControl<T extends string | number>({
   value,
   onChange,
   size = "xs",
-  className = "",
+  className,
+  ariaLabel = "Segmented control",
 }: SegmentedControlProps<T>) {
   return (
-    <div
-      className={`inline-flex rounded-md bg-[#08080A] p-1 border border-[#1E1E24] ${className}`}
+    <TabsPrimitive.Root
+      value={String(value)}
+      onValueChange={(val) => {
+        const match = options.find((opt) => String(opt.value) === val);
+        if (match) {
+          onChange(match.value);
+        }
+      }}
     >
-      {options.map((opt) => {
-        const isSelected = opt.value === value;
-        return (
-          <button
+      <TabsPrimitive.List
+        aria-label={ariaLabel}
+        className={cn(
+          "inline-flex h-7 items-center gap-0.5 rounded-[4px] bg-canvas p-0.5 border border-border-subtle",
+          className
+        )}
+      >
+        {options.map((opt) => (
+          <TabsPrimitive.Trigger
             key={String(opt.value)}
-            type="button"
-            onClick={() => onChange(opt.value)}
-            className={`font-mono transition-all rounded-[3px] ${
-              size === "xs"
-                ? "px-2 py-1 text-[11px]"
-                : "px-2.5 py-1 text-xs"
-            } ${
-              isSelected
-                ? "bg-[#1E1E26] border border-[#32323E] text-[#F2F2EE] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                : "border border-transparent text-[#A0A0AD] hover:text-[#F2F2EE] hover:bg-[#141418]"
-            }`}
+            value={String(opt.value)}
+            className={cn(
+              "inline-flex h-[22px] items-center justify-center rounded-[3px] border border-transparent font-mono transition-colors cursor-pointer",
+              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong",
+              "text-text-secondary hover:text-text-primary hover:bg-elevated/60",
+              "data-[state=active]:bg-elevated data-[state=active]:border-border-strong data-[state=active]:text-text-primary data-[state=active]:font-semibold",
+              size === "xs" ? "px-2 text-[11px]" : "px-2.5 text-xs"
+            )}
           >
             {opt.label}
-          </button>
-        );
-      })}
-    </div>
+          </TabsPrimitive.Trigger>
+        ))}
+      </TabsPrimitive.List>
+    </TabsPrimitive.Root>
   );
 }

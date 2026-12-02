@@ -5,6 +5,7 @@ import { ChaosConfigUpdate, ChaosSnapshot } from "../types";
 import { resetChaos, updateChaos } from "../lib/api";
 import Switch from "./Switch";
 import SegmentedControl from "./SegmentedControl";
+import Slider from "./Slider";
 import { ZapIcon } from "./Icons";
 
 interface ChaosPanelProps {
@@ -316,14 +317,14 @@ export default function ChaosPanel({
                 {latencyMs} ms
               </span>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="5000"
-              step="50"
+            <Slider
+              min={0}
+              max={5000}
+              step={50}
               value={latencyMs}
-              onChange={(e) => setLatencyMs(Number(e.target.value))}
-              className={`sepbox-slider ${isArmed ? "sepbox-slider-armed" : ""}`}
+              onChange={(val) => setLatencyMs(val)}
+              armedColor={isArmed}
+              ariaLabel="Artificial latency in milliseconds"
             />
             <div className="flex justify-between text-[10px] font-mono text-[#646472] tabular-nums mt-0.5">
               <span>0 ms</span>
@@ -341,14 +342,14 @@ export default function ChaosPanel({
                 {Math.round(errorRate * 100)}%
               </span>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
+            <Slider
+              min={0}
+              max={1}
+              step={0.05}
               value={errorRate}
-              onChange={(e) => setErrorRate(Number(e.target.value))}
-              className={`sepbox-slider ${isArmed ? "sepbox-slider-armed" : ""}`}
+              onChange={(val) => setErrorRate(val)}
+              armedColor={isArmed}
+              ariaLabel="Error injection rate"
             />
             <div className="flex justify-between text-[10px] font-mono text-[#646472] tabular-nums mt-0.5">
               <span>0% (Bypass)</span>

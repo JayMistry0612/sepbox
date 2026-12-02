@@ -1,19 +1,39 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AdminOverview, ChaosSnapshot, ProbeResult, TrafficEvent } from "../types";
-import { clearTraffic, fetchOverview, fetchTraffic, probeEndpoint } from "../lib/api";
+import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import {
+  AdminInfo,
+  AdminOverview,
+  ChaosSnapshot,
+  ProbeResult,
+  TrafficEvent,
+} from "../types";
+import {
+  clearTraffic,
+  EngineMode,
+  fetchAdminInfo,
+  fetchOverview,
+  fetchTraffic,
+  getEngineMode,
+  probeEndpoint,
+  retryLiveConnection,
+  subscribeEngineMode,
+} from "../lib/api";
 import { isTextInputEvent } from "../lib/keyboard";
+import Header from "./Header";
 import ChaosPanel from "./ChaosPanel";
 import WebhooksPanel from "./WebhooksPanel";
 import TrafficPanel from "./TrafficPanel";
 import InspectorPane from "./InspectorPane";
-import { CopyIcon, CheckIcon } from "./Icons";
+import ProbeModal from "./ProbeModal";
+import SegmentedControl from "./SegmentedControl";
 
 export default function Workbench() {
+  const [engineMode, setEngineMode] = useState<EngineMode>(() => getEngineMode());
+  const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(false);
   const [activeTab, setActiveTab] = useState<"chaos" | "webhooks">("chaos");
 
   // Traffic & Inspector state
@@ -24,14 +44,32 @@ export default function Workbench() {
   const [probingPath, setProbingPath] = useState<string | null>(null);
   const [probingSuite, setProbingSuite] = useState(false);
 
-  // Poll overview (KPIs, anchor info, chaos state)
+  // Header dialogs
+  const [probeModalOpen, setProbeModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useEffect(() => {
+    return subscribeEngineMode((mode) => {
+      setEngineMode(mode);
+    });
+  }, []);
+
+  const loadInfo = useCallback(async () => {
+    try {
+      const info = await fetchAdminInfo();
+      setAdminInfo(info);
+    } catch {
+      // handled via sandbox fallback in api.ts
+    }
+  }, []);
+
+  // Poll overview (anchor info, chaos state, counts)
   const loadOverview = useCallback(async () => {
     try {
       const data = await fetchOverview();
       setOverview(data);
-      setConnected(true);
     } catch {
-      setConnected(false);
+      // handled via sandbox fallback in api.ts
     }
   }, []);
 
@@ -41,11 +79,12 @@ export default function Workbench() {
       const data = await fetchTraffic("", 50);
       setEvents(data.events || []);
     } catch {
-      // ignore
+      // handled via sandbox fallback in api.ts
     }
   }, []);
 
   useEffect(() => {
+    loadInfo();
     loadOverview();
     loadTraffic();
 
@@ -55,19 +94,32 @@ export default function Workbench() {
       loadTraffic();
     }, 2500);
     return () => clearInterval(interval);
-  }, [loadOverview, loadTraffic, autoRefresh]);
+  }, [loadInfo, loadOverview, loadTraffic, autoRefresh]);
 
-  // Global keyboard shortcuts (P to pause/resume, Esc to deselect)
+  const handleRetryConnection = async () => {
+    await retryLiveConnection();
+    await Promise.all([loadInfo(), loadOverview(), loadTraffic()]);
+  };
+
+  // Global keyboard shortcuts (P to pause/resume, Esc to deselect, ? for shortcuts)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
         return;
       }
       if (e.key === "Escape") {
+        if (probeModalOpen || shortcutsOpen) {
+          return;
+        }
         setSelectedEvent(null);
         return;
       }
       if (isTextInputEvent(e)) {
+        return;
+      }
+      if (e.key === "?" && !e.repeat) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
         return;
       }
       if ((e.key === "p" || e.key === "P") && !e.repeat) {
@@ -77,20 +129,9 @@ export default function Workbench() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [probeModalOpen, shortcutsOpen]);
 
   const chaosArmed = Boolean(overview?.chaos?.enabled);
-  const signingKey = overview?.anchor?.signing_public_key || "";
-  const displayKey = signingKey
-    ? `${signingKey.slice(0, 6)}...${signingKey.slice(-6)}`
-    : "—";
-
-  const handleCopyKey = () => {
-    if (!signingKey) return;
-    navigator.clipboard.writeText(signingKey);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
-  };
 
   const handleChaosUpdated = (newChaos: ChaosSnapshot) => {
     setOverview((prev) => {
@@ -103,13 +144,14 @@ export default function Workbench() {
   };
 
   // Fire a single probe
-  const handleFireProbe = async (path: string) => {
+  const handleFireProbe = async (path: string): Promise<ProbeResult> => {
     setProbingPath(path);
     try {
       const res = await probeEndpoint(path);
       setProbeCache((prev) => ({ ...prev, [path]: res }));
       const synthEvent: TrafficEvent = {
         id: `probe-${Date.now()}`,
+        request_id: res.headers["x-request-id"],
         timestamp: res.timestamp,
         method: res.method,
         path,
@@ -120,7 +162,11 @@ export default function Workbench() {
         chaos_injected: Boolean(res.chaosInjected),
       };
       setSelectedEvent(synthEvent);
-      setTimeout(loadTraffic, 300);
+      setTimeout(() => {
+        loadTraffic();
+        loadOverview();
+      }, 150);
+      return res;
     } finally {
       setProbingPath(null);
     }
@@ -142,13 +188,14 @@ export default function Workbench() {
         setProbeCache((prev) => ({ ...prev, [path]: res }));
         lastRes = res;
       }
-      await loadTraffic();
+      await Promise.all([loadTraffic(), loadOverview()]);
       if (lastRes) {
         setSelectedEvent({
           id: `probe-${Date.now()}`,
+          request_id: lastRes.headers["x-request-id"],
           timestamp: lastRes.timestamp,
           method: "GET",
-          path: "/.well-known/stellar.toml",
+          path: "/sep38/info",
           query: "",
           status_code: lastRes.status,
           duration_ms: lastRes.durationMs,
@@ -166,13 +213,14 @@ export default function Workbench() {
       await clearTraffic();
       setEvents([]);
       setSelectedEvent(null);
+      await loadOverview();
     } catch {
       // ignore
     }
   };
 
-  const counts = overview?.counts;
-  const bufferCount = counts?.buffered_requests ?? 0;
+  const reqCount = overview?.counts?.buffered_requests ?? events.length;
+  const error5xxCount = events.filter((evt) => evt.status_code >= 500).length;
 
   // Selected probe result from cache (if any)
   const currentProbeResult = selectedEvent
@@ -180,207 +228,36 @@ export default function Workbench() {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#09090B] text-[#F2F2EE] font-sans antialiased select-none">
-      {/* 1. Top Command Bar (48px / h-12) with 2px Signal Amber accent ONLY when chaos is armed */}
-      <header
-        className={`h-12 border-b border-[#1E1E24] bg-[#09090B] px-4 flex items-center justify-between gap-4 sticky top-0 z-30 transition-colors ${
-          chaosArmed ? "border-t-2 border-t-[#F59E0B]" : "border-t-2 border-t-transparent"
-        }`}
-      >
-        {/* Left: Geometric SVG Mark + SEPBox / Inspector + Status + Network */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-[4px] bg-[#18181E] border border-[#292932] flex items-center justify-center text-[#F2F2EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-              <span className="font-mono font-bold text-[10px] text-[#34D399]">✦</span>
-            </div>
-            <span className="font-sans font-semibold tracking-tight text-[#F2F2EE] text-sm">
-              SEPBox
-            </span>
-            <span className="text-[#646472]">/</span>
-            <span className="text-xs font-sans text-[#A0A0AD]">
-              Inspector
-            </span>
-          </div>
+    <div className="min-h-screen flex flex-col bg-canvas text-text-primary font-sans antialiased select-none">
+      {/* 1. Top Telemetry Bar (44px / h-11) */}
+      <Header
+        mode={engineMode}
+        adminInfo={adminInfo}
+        reqCount={reqCount}
+        error5xxCount={error5xxCount}
+        chaosArmed={chaosArmed}
+        onOpenProbe={() => setProbeModalOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onRetryConnection={handleRetryConnection}
+      />
 
-          <div className="h-3 w-px bg-[#1E1E24]" />
-
-          {/* Connection status pill */}
-          <div className="flex items-center gap-2 text-xs">
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#141418] border border-[#1E1E24]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  connected ? "bg-[#34D399]" : "bg-[#F87171]"
-                }`}
-              />
-              <span
-                className={`text-[10px] font-sans font-medium uppercase tracking-wider ${
-                  connected ? "text-[#34D399]" : "text-[#F87171]"
-                }`}
-              >
-                {connected ? "ONLINE" : "OFFLINE"}
-              </span>
-            </div>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[3px] bg-[#18181E] border border-[#292932] text-[#A0A0AD] hidden sm:inline">
-              Testnet
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Signing Key + Chaos State Badge */}
-        <div className="flex items-center gap-3 text-xs">
-          {signingKey && (
-            <div className="flex items-center gap-1.5 bg-[#141418] border border-[#1E1E24] px-2.5 py-1 rounded-md text-[11px]">
-              <span className="text-[#646472] font-sans">SIGNER:</span>
-              <span className="text-[#F2F2EE] font-mono font-medium" title={signingKey}>
-                {displayKey}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyKey}
-                className="ml-1 text-[#A0A0AD] hover:text-[#F2F2EE] transition-colors"
-                title="Copy full Ed25519 public key"
-              >
-                {copiedKey ? <CheckIcon className="w-3 h-3 text-[#34D399]" /> : <CopyIcon className="w-3 h-3" />}
-              </button>
-            </div>
-          )}
-
-          {/* Global Chaos Indicator Pill */}
-          <div
-            className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-[3px] border uppercase tracking-wider ${
-              chaosArmed
-                ? "bg-[#F59E0B]/10 border-[#F59E0B]/40 text-[#F59E0B]"
-                : "bg-[#18181E] border-[#1E1E24] text-[#646472]"
-            }`}
-          >
-            {chaosArmed ? "Chaos Armed" : "Chaos Standby"}
-          </div>
-        </div>
-      </header>
-
-      {/* 2. Full-Width Telemetry Ribbon (100% width, 6 hairline-divided equal columns) */}
-      <section className="border-b border-[#1E1E24] bg-[#0B0B0E] shrink-0">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 w-full divide-y sm:divide-y-0 sm:divide-x divide-[#1E1E24] text-xs">
-          {/* Cell 1: SEP-12 */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              SEP-12 KYC
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {counts?.sep12_customers ?? 0}
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">registered</span>
-            </div>
-          </div>
-
-          {/* Cell 2: SEP-38 */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              SEP-38 QUOTES
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {counts?.sep38_quotes ?? 0}
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">firm</span>
-            </div>
-          </div>
-
-          {/* Cell 3: SEP-24 */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              SEP-24 TXS
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {counts?.sep24_transactions ?? 0}
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">tracked</span>
-            </div>
-          </div>
-
-          {/* Cell 4: Subscriptions */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              SUBSCRIPTIONS
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {counts?.webhook_subscriptions ?? 0}
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">active</span>
-            </div>
-          </div>
-
-          {/* Cell 5: Deliveries */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              DELIVERIES
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {counts?.webhook_deliveries ?? 0}
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">dispatched</span>
-            </div>
-          </div>
-
-          {/* Cell 6: Buffer with progress bar */}
-          <div className="p-3 flex flex-col justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              BUFFER
-            </span>
-            <div className="flex items-baseline justify-between mt-1">
-              <span className="text-[18px] font-mono font-semibold text-[#F2F2EE] tabular-nums">
-                {bufferCount}
-                <span className="text-xs text-[#646472] font-normal font-sans ml-0.5">/200</span>
-              </span>
-              <span className="text-[10px] font-sans text-[#646472]">window</span>
-            </div>
-            <div className="w-full bg-[#18181E] h-0.5 rounded-full mt-1.5 overflow-hidden">
-              <div
-                className="bg-[#34D399] h-full transition-all duration-300"
-                style={{ width: `${Math.min(100, (bufferCount / 200) * 100)}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Main 3-Pane Master-Detail Workspace */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)_360px] xl:grid-cols-[344px_minmax(0,1fr)_400px] min-h-[calc(100vh-104px)] divide-y lg:divide-y-0 lg:divide-x divide-[#1E1E24] overflow-hidden">
-        {/* Pane 1 — Left Control Bay (#0D0D10, Secondary Weight) */}
+      {/* 2. Main 3-Pane Master-Detail Workspace */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)_360px] xl:grid-cols-[344px_minmax(0,1fr)_400px] min-h-[calc(100vh-44px)] divide-y lg:divide-y-0 lg:divide-x divide-border-subtle overflow-hidden">
+        {/* Pane 1 — Left Control Bay */}
         <section className="flex flex-col bg-[#0D0D10] overflow-y-auto">
-          {/* Recessed Control Bay Tabs */}
-          <div className="p-2.5 pb-0 bg-[#09090B] border-b border-[#1E1E24] shrink-0">
-            <div className="bg-[#08080A] p-1 rounded-md border border-[#1E1E24] grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("chaos")}
-                className={`py-1.5 text-center text-xs font-sans font-medium rounded-sm transition-all ${
-                  activeTab === "chaos"
-                    ? "bg-[#1E1E26] border border-[#32323E] text-[#F2F2EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                    : "text-[#A0A0AD] hover:text-[#F2F2EE]"
-                }`}
-              >
-                Chaos {chaosArmed && "•"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("webhooks")}
-                className={`py-1.5 text-center text-xs font-sans font-medium rounded-sm transition-all ${
-                  activeTab === "webhooks"
-                    ? "bg-[#1E1E26] border border-[#32323E] text-[#F2F2EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                    : "text-[#A0A0AD] hover:text-[#F2F2EE]"
-                }`}
-              >
-                Webhooks
-              </button>
-            </div>
+          <div className="p-2.5 bg-canvas border-b border-border-subtle shrink-0">
+            <SegmentedControl
+              options={[
+                { label: chaosArmed ? "Chaos •" : "Chaos", value: "chaos" },
+                { label: "Webhooks", value: "webhooks" },
+              ]}
+              value={activeTab}
+              onChange={(val) => setActiveTab(val as "chaos" | "webhooks")}
+              className="w-full grid grid-cols-2"
+              ariaLabel="Control bay mode"
+            />
           </div>
 
-          {/* Active Tab Component */}
           {activeTab === "chaos" ? (
             <ChaosPanel
               initialChaos={overview?.chaos ?? null}
@@ -391,8 +268,8 @@ export default function Workbench() {
           )}
         </section>
 
-        {/* Pane 2 — Center Live Traffic Stream (#111115, Primary Focus Stage) */}
-        <section className="flex flex-col min-w-0 bg-[#111115] overflow-hidden">
+        {/* Pane 2 — Center Live Traffic Stream */}
+        <section className="flex flex-col min-w-0 bg-panel overflow-hidden">
           <TrafficPanel
             events={events}
             selectedEventId={selectedEvent?.id ?? null}
@@ -407,7 +284,7 @@ export default function Workbench() {
           />
         </section>
 
-        {/* Pane 3 — Right Docked Inspector Pane (#0D0D10, Always Populated) */}
+        {/* Pane 3 — Right Docked Inspector Pane */}
         <section className="flex flex-col bg-[#0D0D10] overflow-hidden">
           <InspectorPane
             event={selectedEvent}
@@ -418,6 +295,59 @@ export default function Workbench() {
           />
         </section>
       </main>
+
+      {/* Endpoint Probe Modal (Radix Dialog) */}
+      <ProbeModal
+        open={probeModalOpen}
+        onOpenChange={setProbeModalOpen}
+        onRunProbe={handleFireProbe}
+      />
+
+      {/* Keyboard Shortcuts Modal (Radix Dialog) */}
+      <Dialog.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-md border border-border-strong bg-panel text-text-primary focus:outline-none">
+            <div className="flex h-10 items-center justify-between border-b border-border-subtle bg-canvas px-3.5">
+              <Dialog.Title className="font-sans text-xs font-semibold text-text-primary">
+                Keyboard Shortcuts
+              </Dialog.Title>
+              <Dialog.Description className="sr-only">
+                Global workbench keyboard shortcuts for navigation and filtering.
+              </Dialog.Description>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Close shortcuts dialog"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-text-secondary hover:bg-elevated hover:text-text-primary"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="divide-y divide-border-subtle bg-panel text-xs">
+              {[
+                { key: "/", desc: "Focus traffic search filter" },
+                { key: "P", desc: "Pause or resume live polling" },
+                { key: "Esc", desc: "Deselect event or close dialog" },
+                { key: "?", desc: "Toggle keyboard shortcuts" },
+              ].map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between px-3.5 py-2.5"
+                >
+                  <span className="font-sans text-text-secondary">
+                    {item.desc}
+                  </span>
+                  <kbd className="rounded-[3px] border border-border-strong bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-text-primary">
+                    {item.key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

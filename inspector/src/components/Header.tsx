@@ -1,100 +1,233 @@
 "use client";
 
 import { useState } from "react";
-import { AnchorInfo } from "../types";
-import { CopyIcon, CheckIcon } from "./Icons";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { Check, Copy, ExternalLink, Terminal } from "lucide-react";
+import { AdminInfo } from "../types";
+import { EngineMode } from "../lib/api";
+import { cn } from "../lib/cn";
+import { SepboxCubeMark } from "./Icons";
 
 interface HeaderProps {
-  connected: boolean;
-  anchor: AnchorInfo | null;
-  chaosArmed?: boolean;
+  mode: EngineMode;
+  adminInfo: AdminInfo | null;
+  reqCount: number;
+  error5xxCount: number;
+  chaosArmed: boolean;
+  onOpenProbe: () => void;
+  onOpenShortcuts: () => void;
+  onRetryConnection?: () => void;
 }
 
-export default function Header({ connected, anchor, chaosArmed }: HeaderProps) {
-  const [copied, setCopied] = useState(false);
-  const signingKey = anchor?.signing_public_key || "";
-  const displayKey = signingKey
-    ? `${signingKey.slice(0, 6)}...${signingKey.slice(-6)}`
-    : "—";
+export default function Header({
+  mode,
+  adminInfo,
+  reqCount,
+  error5xxCount,
+  chaosArmed,
+  onOpenProbe,
+  onOpenShortcuts,
+  onRetryConnection,
+}: HeaderProps) {
+  const [copiedContract, setCopiedContract] = useState(false);
 
-  const handleCopyKey = () => {
-    if (!signingKey) return;
-    navigator.clipboard.writeText(signingKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const contractId = adminInfo?.soroban_vault?.contract_id || "";
+  const network = adminInfo?.soroban_vault?.network || "testnet";
+  const truncatedContract =
+    contractId.length > 10
+      ? `${contractId.slice(0, 4)}...${contractId.slice(-4)}`
+      : contractId || "—";
+  const stellarExpertUrl = contractId
+    ? `https://stellar.expert/explorer/${network}/contract/${contractId}`
+    : null;
+
+  const handleCopyContract = () => {
+    if (!contractId) return;
+    navigator.clipboard.writeText(contractId);
+    setCopiedContract(true);
+    setTimeout(() => setCopiedContract(false), 1800);
   };
 
   return (
-    <header
-      className={`h-12 border-b border-[#1E1E24] bg-[#09090B] px-4 flex items-center justify-between gap-4 sticky top-0 z-30 transition-colors ${
-        chaosArmed ? "border-t-2 border-t-[#F59E0B]" : "border-t-2 border-t-transparent"
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 rounded-[4px] bg-[#18181E] border border-[#292932] flex items-center justify-center text-[#F2F2EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-            <span className="font-mono font-bold text-[10px] text-[#34D399]">✦</span>
-          </div>
-          <span className="font-sans font-semibold tracking-tight text-[#F2F2EE] text-sm">
-            SEPBox
-          </span>
-          <span className="text-[#646472]">/</span>
-          <span className="text-xs font-sans text-[#A0A0AD]">
-            Inspector
-          </span>
-        </div>
-
-        <div className="h-3 w-px bg-[#1E1E24]" />
-
-        <div className="flex items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#141418] border border-[#1E1E24]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                connected ? "bg-[#34D399]" : "bg-[#F87171]"
-              }`}
-            />
-            <span
-              className={`text-[10px] font-sans font-medium uppercase tracking-wider ${
-                connected ? "text-[#34D399]" : "text-[#F87171]"
-              }`}
-            >
-              {connected ? "ONLINE" : "OFFLINE"}
-            </span>
-          </div>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[3px] bg-[#18181E] border border-[#292932] text-[#A0A0AD] hidden sm:inline">
-            Testnet
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3 text-xs">
-        {signingKey && (
-          <div className="flex items-center gap-1.5 bg-[#141418] border border-[#1E1E24] px-2.5 py-1 rounded-md text-[11px]">
-            <span className="text-[#646472] font-sans">SIGNER:</span>
-            <span className="text-[#F2F2EE] font-mono font-medium" title={signingKey}>
-              {displayKey}
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyKey}
-              className="ml-1 text-[#A0A0AD] hover:text-[#F2F2EE] transition-colors"
-              title="Copy full Ed25519 public key"
-            >
-              {copied ? <CheckIcon className="w-3 h-3 text-[#34D399]" /> : <CopyIcon className="w-3 h-3" />}
-            </button>
-          </div>
+    <Tooltip.Provider delayDuration={200}>
+      <header
+        className={cn(
+          "sticky top-0 z-30 flex h-11 w-full shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-canvas px-3.5",
+          chaosArmed && "border-b-chaos-armed/50"
         )}
+      >
+        {/* Left: Cube Mark + Wordmark + Mode Badge + Inline Telemetry */}
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
+            <SepboxCubeMark className="h-4 w-4 shrink-0" />
+            <span className="font-sans text-[13px] font-semibold tracking-tight text-text-primary">
+              SEPBox
+            </span>
+          </div>
 
-        <div
-          className={`text-[10px] font-sans font-semibold px-2 py-0.5 rounded-[3px] border uppercase tracking-wider ${
-            chaosArmed
-              ? "bg-[#F59E0B]/10 border-[#F59E0B]/40 text-[#F59E0B]"
-              : "bg-[#18181E] border-[#1E1E24] text-[#646472]"
-          }`}
-        >
-          {chaosArmed ? "Chaos Armed" : "Chaos Standby"}
+          {/* Live / Sandbox Mode Badge */}
+          {mode === "live" ? (
+            <div className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-status-2xx/30 bg-status-2xx/10 px-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-status-2xx" />
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-status-2xx">
+                LIVE ENGINE
+              </span>
+            </div>
+          ) : mode === "sandbox" ? (
+            <Tooltip.Root>
+              <Tooltip.Trigger asChild>
+                <button
+                  type="button"
+                  onClick={onRetryConnection}
+                  className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-status-4xx/35 bg-elevated px-2 transition-colors hover:border-border-strong cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-status-4xx" />
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-status-4xx">
+                    SANDBOX
+                  </span>
+                </button>
+              </Tooltip.Trigger>
+              <Tooltip.Portal>
+                <Tooltip.Content
+                  side="bottom"
+                  align="start"
+                  sideOffset={6}
+                  className="z-50 max-w-xs rounded-[4px] border border-border-strong bg-panel px-2.5 py-1.5 font-sans text-[11px] leading-snug text-text-secondary"
+                >
+                  Browser Sandbox Mode active (mock SEP lifecycle). Run{" "}
+                  <code className="font-mono text-text-primary">
+                    docker compose up
+                  </code>{" "}
+                  for live Postgres engine, then click to reconnect.
+                </Tooltip.Content>
+              </Tooltip.Portal>
+            </Tooltip.Root>
+          ) : (
+            <div className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-border-subtle bg-panel px-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-text-muted" />
+              <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                CONNECTING
+              </span>
+            </div>
+          )}
+
+          <div className="hidden h-3.5 w-px bg-border-subtle sm:block" />
+
+          {/* Center-Left: Inline Tabular Telemetry */}
+          <div className="hidden items-center gap-3 sm:flex">
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                REQ
+              </span>
+              <span className="mono-data text-xs font-semibold text-text-primary">
+                {reqCount}
+              </span>
+            </div>
+
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                5XX
+              </span>
+              <span
+                className={cn(
+                  "mono-data text-xs font-semibold",
+                  error5xxCount > 0 ? "text-status-5xx" : "text-text-secondary"
+                )}
+              >
+                {error5xxCount}
+              </span>
+            </div>
+
+            <div
+              className={cn(
+                "inline-flex h-5 items-center gap-1.5 rounded-[4px] border px-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider",
+                chaosArmed
+                  ? "border-chaos-armed/40 bg-chaos-armed/10 text-chaos-armed"
+                  : "border-border-subtle bg-panel text-text-muted"
+              )}
+            >
+              <span>CHAOS</span>
+              <span>{chaosArmed ? "ARMED" : "IDLE"}</span>
+            </div>
+          </div>
         </div>
-      </div>
-    </header>
+
+        {/* Right: Soroban Contract Pill + Probe Action + Keyboard Hint */}
+        <div className="flex shrink-0 items-center gap-2">
+          {contractId && (
+            <div className="hidden items-center overflow-hidden rounded-[4px] border border-border-subtle bg-panel md:inline-flex">
+              <Tooltip.Root>
+                <Tooltip.Trigger asChild>
+                  <button
+                    type="button"
+                    onClick={handleCopyContract}
+                    className="inline-flex h-7 items-center gap-1.5 px-2 font-mono text-[11px] text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary cursor-pointer"
+                  >
+                    <span className="font-sans text-[10px] uppercase tracking-wider text-text-muted">
+                      VAULT
+                    </span>
+                    <span className="mono-data text-text-primary">
+                      {truncatedContract}
+                    </span>
+                    {copiedContract ? (
+                      <Check
+                        className="h-3 w-3 text-status-2xx"
+                        strokeWidth={1.75}
+                      />
+                    ) : (
+                      <Copy
+                        className="h-3 w-3 text-text-muted"
+                        strokeWidth={1.75}
+                      />
+                    )}
+                  </button>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content
+                    side="bottom"
+                    sideOffset={6}
+                    className="z-50 rounded-[4px] border border-border-strong bg-panel px-2.5 py-1.5 font-mono text-[11px] text-text-primary"
+                  >
+                    {copiedContract ? "Copied Contract ID" : contractId}
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+
+              {stellarExpertUrl && (
+                <a
+                  href={stellarExpertUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open Soroban contract on Stellar Expert"
+                  title="Inspect contract on Stellar Expert"
+                  className="inline-flex h-7 items-center border-l border-border-subtle px-1.5 text-text-muted transition-colors hover:bg-elevated hover:text-text-primary"
+                >
+                  <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                </a>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenProbe}
+            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-border-subtle bg-panel px-2.5 font-sans text-xs font-medium text-text-primary transition-colors hover:border-border-strong hover:bg-elevated cursor-pointer"
+          >
+            <Terminal className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+            <span>Probe</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-border-subtle bg-panel font-mono text-xs text-text-secondary transition-colors hover:border-border-strong hover:bg-elevated hover:text-text-primary cursor-pointer"
+          >
+            ?
+          </button>
+        </div>
+      </header>
+    </Tooltip.Provider>
   );
 }
