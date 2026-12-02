@@ -19,15 +19,11 @@ const SANDBOX_TX_ID = "8f3a9c12-4b7e-4e1a-9d2c-7a1c8e2b5f01";
 const SANDBOX_QUOTE_ID = "q_91c4e8a2-3d7b-4f09-b612-8a4e91c0d234";
 const SANDBOX_SUB_ID = "sub_01j9k4m2p8r7t3w5x9z1";
 
-function secondsAgoIso(seconds: number): string {
-  return new Date(Date.now() - seconds * 1000).toISOString();
-}
-
 const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-11",
     request_id: "req_01jf9a8w2m0k3p7q",
-    timestamp: secondsAgoIso(4),
+    timestamp: "2026-12-02T16:59:56.412Z",
     method: "POST",
     path: "/sep24/transactions/withdraw/interactive",
     query: "",
@@ -39,7 +35,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-10",
     request_id: "req_01jf9a8t9n4r2v8x",
-    timestamp: secondsAgoIso(9),
+    timestamp: "2026-12-02T16:59:51.184Z",
     method: "GET",
     path: "/sep24/transaction",
     query: `id=${SANDBOX_TX_ID}`,
@@ -51,7 +47,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-09",
     request_id: "req_01jf9a8q4h6y1b3d",
-    timestamp: secondsAgoIso(14),
+    timestamp: "2026-12-02T16:59:46.705Z",
     method: "POST",
     path: `/sep24/transactions/${SANDBOX_TX_ID}/advance`,
     query: "",
@@ -63,7 +59,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-08",
     request_id: "req_01jf9a8m1c8z5f2k",
-    timestamp: secondsAgoIso(19),
+    timestamp: "2026-12-02T16:59:41.329Z",
     method: "POST",
     path: "/sep24/transactions/deposit/interactive",
     query: "",
@@ -75,7 +71,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-07",
     request_id: "req_01jf9a8h7v2w9n4p",
-    timestamp: secondsAgoIso(24),
+    timestamp: "2026-12-02T16:59:36.890Z",
     method: "POST",
     path: "/sep38/quote",
     query: "",
@@ -87,7 +83,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-06",
     request_id: "req_01jf9a8d3s5t1j6m",
-    timestamp: secondsAgoIso(29),
+    timestamp: "2026-12-02T16:59:31.542Z",
     method: "GET",
     path: "/sep38/price",
     query:
@@ -100,7 +96,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-05",
     request_id: "req_01jf9a898g7k2m4r",
-    timestamp: secondsAgoIso(34),
+    timestamp: "2026-12-02T16:59:26.218Z",
     method: "PUT",
     path: "/sep12/customer",
     query: "",
@@ -112,7 +108,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-04",
     request_id: "req_01jf9a861e9p4q8s",
-    timestamp: secondsAgoIso(39),
+    timestamp: "2026-12-02T16:59:21.607Z",
     method: "GET",
     path: "/sep12/customer",
     query: "type=sep31-sender",
@@ -124,7 +120,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-03",
     request_id: "req_01jf9a825a3c6d9f",
-    timestamp: secondsAgoIso(44),
+    timestamp: "2026-12-02T16:59:16.119Z",
     method: "POST",
     path: "/auth",
     query: "",
@@ -136,7 +132,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-02",
     request_id: "req_01jf9a7y2x8b1n5v",
-    timestamp: secondsAgoIso(49),
+    timestamp: "2026-12-02T16:59:11.403Z",
     method: "GET",
     path: "/auth",
     query:
@@ -149,7 +145,7 @@ const INITIAL_TRAFFIC_EVENTS: TrafficEvent[] = [
   {
     id: "sbx-evt-01",
     request_id: "req_01jf9a7t0z4l7k2w",
-    timestamp: secondsAgoIso(55),
+    timestamp: "2026-12-02T16:59:05.051Z",
     method: "GET",
     path: "/.well-known/stellar.toml",
     query: "",
@@ -166,7 +162,7 @@ const INITIAL_SUBSCRIPTIONS: WebhookSubscription[] = [
     url: "http://localhost:9000/webhooks/sepbox",
     events: ["sep24.transaction.updated"],
     enabled: true,
-    created_at: secondsAgoIso(180),
+    created_at: "2026-12-02T16:57:00.000Z",
     secret_preview: "whsec_9a4f...",
   },
 ];
@@ -199,7 +195,7 @@ const INITIAL_DELIVERIES: WebhookDelivery[] = [
           "a4e8c1f90d234e7b8a1209c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3",
       },
     },
-    created_at: secondsAgoIso(12),
+    created_at: "2026-12-02T16:59:48.210Z",
   },
   {
     id: "del_01jf9a8m5k9n1q3w",
@@ -226,7 +222,7 @@ const INITIAL_DELIVERIES: WebhookDelivery[] = [
         quote_id: SANDBOX_QUOTE_ID,
       },
     },
-    created_at: secondsAgoIso(18),
+    created_at: "2026-12-02T16:59:42.094Z",
   },
 ];
 
@@ -672,5 +668,128 @@ export async function simulateSandboxProbe(
     timestamp,
     contentType,
     chaosInjected,
+  };
+}
+
+export function getSandboxProbeForEvent(
+  event: TrafficEvent,
+  baseUrl: string
+): ProbeResult {
+  const queryStr = event.query ? `?${event.query}` : "";
+  const targetUrl = `${baseUrl}${event.path}${queryStr}`;
+  const requestId = event.request_id || `req_${randomHex(16)}`;
+  const contentType = event.content_type || "application/json";
+
+  let statusText = "OK";
+  if (event.status_code === 201) statusText = "Created";
+  else if (event.status_code === 202) statusText = "Accepted";
+  else if (event.status_code === 503) statusText = "Service Unavailable";
+  else if (event.status_code >= 400) statusText = "Error";
+
+  let body = "";
+  let isJson = true;
+
+  if (event.chaos_injected || event.status_code === 503) {
+    body = JSON.stringify(
+      {
+        error: "SEP-24 Service Outage: Injected Chaos Fault",
+        chaos_injected: true,
+        status_code: event.status_code,
+        request_id: requestId,
+      },
+      null,
+      2
+    );
+  } else if (event.path === "/.well-known/stellar.toml") {
+    const built = buildSandboxPayload(event.path);
+    body = built.body;
+    isJson = false;
+  } else if (event.path === "/auth" && event.method === "POST") {
+    body = JSON.stringify(
+      {
+        token:
+          "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzZXBib3giLCJzdWIiOiJHQUkzR0oyUTNCMzVBT1pKMzZDNEFORTNKU1M0Tks3V0k2RE5PNFpTSFJZWDZORzdCTVg2VkpFUiIsImlhdCI6MTczMzE0MjgwMCwiZXhwIjoxNzMzMjI5MjAwfQ.sepbox-sandbox-sig",
+      },
+      null,
+      2
+    );
+  } else if (event.path === "/sep12/customer" && event.method === "PUT") {
+    body = JSON.stringify(
+      {
+        id: "cust_01jf9a861e9p4q8s",
+        status: "ACCEPTED",
+      },
+      null,
+      2
+    );
+  } else if (event.path === "/sep38/quote" && event.method === "POST") {
+    body = JSON.stringify(
+      {
+        id: SANDBOX_QUOTE_ID,
+        expires_at: new Date(Date.now() + 300_000).toISOString(),
+        total_price: "1625.0000000",
+        price: "1616.9154229",
+        sell_asset: "iso4217:NGN",
+        sell_amount: "150000.0000000",
+        buy_asset:
+          "stellar:USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        buy_amount: "92.3076923",
+        fee: {
+          total: "750.0000000",
+          asset: "iso4217:NGN",
+        },
+      },
+      null,
+      2
+    );
+  } else if (event.path === "/sep24/transactions/deposit/interactive") {
+    body = JSON.stringify(
+      {
+        type: "interactive_customer_info_needed",
+        url: `http://localhost:8000/sep24/interactive?transaction_id=${SANDBOX_TX_ID}`,
+        id: SANDBOX_TX_ID,
+      },
+      null,
+      2
+    );
+  } else if (event.path.endsWith("/advance")) {
+    body = JSON.stringify(
+      {
+        id: SANDBOX_TX_ID,
+        status: "completed",
+        previous_status: "pending_user_transfer_start",
+        webhook_dispatched: true,
+      },
+      null,
+      2
+    );
+  } else {
+    const built = buildSandboxPayload(event.path);
+    body = built.body;
+    isJson = built.isJson;
+  }
+
+  const headers: Record<string, string> = {
+    "content-type": contentType,
+    "x-request-id": requestId,
+    "x-sepbox-mode": "browser-sandbox",
+    "cache-control": "no-store",
+  };
+  if (event.chaos_injected) {
+    headers["x-sepbox-chaos-injected"] = "true";
+  }
+
+  return {
+    url: targetUrl,
+    method: event.method,
+    status: event.status_code,
+    statusText,
+    durationMs: event.duration_ms,
+    headers,
+    body,
+    isJson,
+    timestamp: event.timestamp,
+    contentType,
+    chaosInjected: event.chaos_injected,
   };
 }

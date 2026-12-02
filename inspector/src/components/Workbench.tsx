@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
 import { X } from "lucide-react";
 import {
   AdminInfo,
@@ -17,10 +18,12 @@ import {
   fetchOverview,
   fetchTraffic,
   getEngineMode,
+  getEngineUrl,
   probeEndpoint,
   retryLiveConnection,
   subscribeEngineMode,
 } from "../lib/api";
+import { getSandboxProbeForEvent } from "../lib/sandbox";
 import { isTextInputEvent } from "../lib/keyboard";
 import Header from "./Header";
 import ChaosPanel from "./ChaosPanel";
@@ -28,7 +31,11 @@ import WebhooksPanel from "./WebhooksPanel";
 import TrafficPanel from "./TrafficPanel";
 import InspectorPane from "./InspectorPane";
 import ProbeModal from "./ProbeModal";
-import SegmentedControl from "./SegmentedControl";
+import RequestDrawer from "./RequestDrawer";
+
+function probeCacheKey(method: string, path: string): string {
+  return `${method.toUpperCase()}:${path}`;
+}
 
 export default function Workbench() {
   const [engineMode, setEngineMode] = useState<EngineMode>(() => getEngineMode());
@@ -39,6 +46,7 @@ export default function Workbench() {
   // Traffic & Inspector state
   const [events, setEvents] = useState<TrafficEvent[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<TrafficEvent | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [probeCache, setProbeCache] = useState<Record<string, ProbeResult>>({});
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [probingPath, setProbingPath] = useState<string | null>(null);
@@ -63,7 +71,6 @@ export default function Workbench() {
     }
   }, []);
 
-  // Poll overview (anchor info, chaos state, counts)
   const loadOverview = useCallback(async () => {
     try {
       const data = await fetchOverview();
@@ -73,7 +80,6 @@ export default function Workbench() {
     }
   }, []);
 
-  // Poll traffic events
   const loadTraffic = useCallback(async () => {
     try {
       const data = await fetchTraffic("", 50);
@@ -101,14 +107,14 @@ export default function Workbench() {
     await Promise.all([loadInfo(), loadOverview(), loadTraffic()]);
   };
 
-  // Global keyboard shortcuts (P to pause/resume, Esc to deselect, ? for shortcuts)
+  // Global keyboard shortcuts (P pause/resume, R refresh, Esc deselect, ? shortcuts)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
         return;
       }
       if (e.key === "Escape") {
-        if (probeModalOpen || shortcutsOpen) {
+        if (probeModalOpen || shortcutsOpen || drawerOpen) {
           return;
         }
         setSelectedEvent(null);
@@ -125,13 +131,20 @@ export default function Workbench() {
       if ((e.key === "p" || e.key === "P") && !e.repeat) {
         e.preventDefault();
         setAutoRefresh((prev) => !prev);
+        return;
+      }
+      if ((e.key === "r" || e.key === "R") && !e.repeat) {
+        e.preventDefault();
+        loadOverview();
+        loadTraffic();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [probeModalOpen, shortcutsOpen]);
+  }, [probeModalOpen, shortcutsOpen, drawerOpen, loadOverview, loadTraffic]);
 
   const chaosArmed = Boolean(overview?.chaos?.enabled);
+  const isSandbox = engineMode === "sandbox";
 
   const handleChaosUpdated = (newChaos: ChaosSnapshot) => {
     setOverview((prev) => {
@@ -143,12 +156,24 @@ export default function Workbench() {
     });
   };
 
-  // Fire a single probe
+  const handleSelectEvent = useCallback((evt: TrafficEvent) => {
+    setSelectedEvent(evt);
+    if (
+      typeof window !== "undefined" &&
+      !window.matchMedia("(min-width: 1024px)").matches
+    ) {
+      setDrawerOpen(true);
+    }
+  }, []);
+
   const handleFireProbe = async (path: string): Promise<ProbeResult> => {
     setProbingPath(path);
     try {
       const res = await probeEndpoint(path);
-      setProbeCache((prev) => ({ ...prev, [path]: res }));
+      setProbeCache((prev) => ({
+        ...prev,
+        [probeCacheKey(res.method, path)]: res,
+      }));
       const synthEvent: TrafficEvent = {
         id: `probe-${Date.now()}`,
         request_id: res.headers["x-request-id"],
@@ -172,7 +197,6 @@ export default function Workbench() {
     }
   };
 
-  // Execute standard 4-probe suite
   const handleRunProbeSuite = async () => {
     setProbingSuite(true);
     const suite = [
@@ -185,7 +209,10 @@ export default function Workbench() {
       let lastRes: ProbeResult | null = null;
       for (const path of suite) {
         const res = await probeEndpoint(path);
-        setProbeCache((prev) => ({ ...prev, [path]: res }));
+        setProbeCache((prev) => ({
+          ...prev,
+          [probeCacheKey(res.method, path)]: res,
+        }));
         lastRes = res;
       }
       await Promise.all([loadTraffic(), loadOverview()]);
@@ -213,6 +240,7 @@ export default function Workbench() {
       await clearTraffic();
       setEvents([]);
       setSelectedEvent(null);
+      setDrawerOpen(false);
       await loadOverview();
     } catch {
       // ignore
@@ -222,13 +250,15 @@ export default function Workbench() {
   const reqCount = overview?.counts?.buffered_requests ?? events.length;
   const error5xxCount = events.filter((evt) => evt.status_code >= 500).length;
 
-  // Selected probe result from cache (if any)
   const currentProbeResult = selectedEvent
-    ? probeCache[selectedEvent.path] || null
+    ? probeCache[probeCacheKey(selectedEvent.method, selectedEvent.path)] ||
+      (isSandbox
+        ? getSandboxProbeForEvent(selectedEvent, getEngineUrl())
+        : null)
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-text-primary font-sans antialiased select-none">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-canvas text-text-primary font-sans antialiased select-none">
       {/* 1. Top Telemetry Bar (44px / h-11) */}
       <Header
         mode={engineMode}
@@ -241,60 +271,92 @@ export default function Workbench() {
         onRetryConnection={handleRetryConnection}
       />
 
-      {/* 2. Main 3-Pane Master-Detail Workspace */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)_360px] xl:grid-cols-[344px_minmax(0,1fr)_400px] min-h-[calc(100vh-44px)] divide-y lg:divide-y-0 lg:divide-x divide-border-subtle overflow-hidden">
-        {/* Pane 1 — Left Control Bay */}
-        <section className="flex flex-col bg-[#0D0D10] overflow-y-auto">
-          <div className="p-2.5 bg-canvas border-b border-border-subtle shrink-0">
-            <SegmentedControl
-              options={[
-                { label: chaosArmed ? "Chaos •" : "Chaos", value: "chaos" },
-                { label: "Webhooks", value: "webhooks" },
-              ]}
-              value={activeTab}
-              onChange={(val) => setActiveTab(val as "chaos" | "webhooks")}
-              className="w-full grid grid-cols-2"
-              ariaLabel="Control bay mode"
-            />
-          </div>
+      {/* 2. Locked Full-Viewport 3-Pane Workbench */}
+      <main className="flex-1 min-h-0 grid grid-cols-1 lg:h-[calc(100vh-44px)] lg:grid-cols-[320px_minmax(0,1fr)_380px] xl:grid-cols-[340px_minmax(0,1fr)_420px] divide-y lg:divide-y-0 lg:divide-x divide-border-subtle lg:overflow-hidden">
+        {/* Pane 1 — Left Control Bay (Flush h-10 Radix Tabs) */}
+        <Tabs.Root
+          value={activeTab}
+          onValueChange={(val) => setActiveTab(val as "chaos" | "webhooks")}
+          className="flex min-h-0 flex-col bg-panel overflow-hidden"
+        >
+          <Tabs.List
+            aria-label="Control bay mode"
+            className="flex h-10 w-full shrink-0 border-b border-border-subtle bg-canvas"
+          >
+            <Tabs.Trigger
+              value="chaos"
+              className="relative flex h-10 flex-1 items-center justify-center gap-1.5 font-sans text-xs font-medium text-text-secondary transition-colors hover:text-text-primary data-[state=active]:text-text-primary data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:bottom-0 data-[state=active]:after:h-[2px] data-[state=active]:after:bg-accent focus:outline-none cursor-pointer"
+            >
+              <span>Chaos</span>
+              {chaosArmed && (
+                <span className="h-1.5 w-1.5 rounded-full bg-chaos-armed" />
+              )}
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              value="webhooks"
+              className="relative flex h-10 flex-1 items-center justify-center border-l border-border-subtle font-sans text-xs font-medium text-text-secondary transition-colors hover:text-text-primary data-[state=active]:text-text-primary data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:bottom-0 data-[state=active]:after:h-[2px] data-[state=active]:after:bg-accent focus:outline-none cursor-pointer"
+            >
+              <span>Webhooks</span>
+            </Tabs.Trigger>
+          </Tabs.List>
 
-          {activeTab === "chaos" ? (
-            <ChaosPanel
-              initialChaos={overview?.chaos ?? null}
-              onChaosUpdated={handleChaosUpdated}
-            />
-          ) : (
-            <WebhooksPanel onRefreshOverview={loadOverview} />
-          )}
-        </section>
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+            {activeTab === "chaos" ? (
+              <ChaosPanel
+                initialChaos={overview?.chaos ?? null}
+                onChaosUpdated={handleChaosUpdated}
+              />
+            ) : (
+              <WebhooksPanel onRefreshOverview={loadOverview} />
+            )}
+          </div>
+        </Tabs.Root>
 
         {/* Pane 2 — Center Live Traffic Stream */}
-        <section className="flex flex-col min-w-0 bg-panel overflow-hidden">
+        <section className="flex min-h-[360px] lg:min-h-0 min-w-0 flex-col bg-panel overflow-hidden">
           <TrafficPanel
             events={events}
             selectedEventId={selectedEvent?.id ?? null}
-            onSelectEvent={(evt) => setSelectedEvent(evt)}
+            onSelectEvent={handleSelectEvent}
             onFireProbe={handleFireProbe}
             onRunProbeSuite={handleRunProbeSuite}
             onClearTraffic={handleClearTraffic}
             autoRefresh={autoRefresh}
-            onToggleAutoRefresh={() => setAutoRefresh(!autoRefresh)}
+            onToggleAutoRefresh={() => setAutoRefresh((prev) => !prev)}
             probingSuite={probingSuite}
             probingPath={probingPath}
+            isSandbox={isSandbox}
           />
         </section>
 
-        {/* Pane 3 — Right Docked Inspector Pane */}
-        <section className="flex flex-col bg-[#0D0D10] overflow-hidden">
+        {/* Pane 3 — Right Docked Inspector Pane (Desktop) */}
+        <section className="hidden lg:flex min-h-0 flex-col bg-panel overflow-hidden">
           <InspectorPane
             event={selectedEvent}
             probeResult={currentProbeResult}
             anchor={overview?.anchor ?? null}
             onClose={() => setSelectedEvent(null)}
             onFireProbe={handleFireProbe}
+            isSandbox={isSandbox}
           />
         </section>
       </main>
+
+      {/* Mobile / Narrow Viewport Request Drawer (Radix Dialog) */}
+      <RequestDrawer
+        open={drawerOpen && Boolean(selectedEvent)}
+        onOpenChange={(open) => {
+          setDrawerOpen(open);
+          if (!open) {
+            setSelectedEvent(null);
+          }
+        }}
+        event={selectedEvent}
+        probeResult={currentProbeResult}
+        anchor={overview?.anchor ?? null}
+        onFireProbe={handleFireProbe}
+        isSandbox={isSandbox}
+      />
 
       {/* Endpoint Probe Modal (Radix Dialog) */}
       <ProbeModal
@@ -319,7 +381,7 @@ export default function Workbench() {
                 <button
                   type="button"
                   aria-label="Close shortcuts dialog"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-text-secondary hover:bg-elevated hover:text-text-primary"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-text-secondary hover:bg-elevated hover:text-text-primary cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
@@ -327,14 +389,17 @@ export default function Workbench() {
             </div>
             <div className="divide-y divide-border-subtle bg-panel text-xs">
               {[
+                { key: "j / k", desc: "Select next / previous request row" },
                 { key: "/", desc: "Focus traffic search filter" },
+                { key: "c", desc: "Copy selected request as cURL" },
+                { key: "r", desc: "Refresh traffic & overview" },
                 { key: "P", desc: "Pause or resume live polling" },
                 { key: "Esc", desc: "Deselect event or close dialog" },
                 { key: "?", desc: "Toggle keyboard shortcuts" },
               ].map((item) => (
                 <div
                   key={item.key}
-                  className="flex items-center justify-between px-3.5 py-2.5"
+                  className="flex items-center justify-between px-3.5 py-2"
                 >
                   <span className="font-sans text-text-secondary">
                     {item.desc}

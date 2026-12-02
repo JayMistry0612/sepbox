@@ -1,10 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  Pause,
+  Play,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { TrafficEvent } from "../types";
 import { isTextInputEvent } from "../lib/keyboard";
+import {
+  formatTimestampMs,
+  getSepProtocolLabel,
+  getStatusColorClass,
+} from "../lib/format";
+import { cn } from "../lib/cn";
 import SegmentedControl from "./SegmentedControl";
-import { CheckIcon, DownloadIcon, PlayIcon, TrashIcon } from "./Icons";
 
 interface TrafficPanelProps {
   events: TrafficEvent[];
@@ -17,14 +32,22 @@ interface TrafficPanelProps {
   onToggleAutoRefresh: () => void;
   probingSuite: boolean;
   probingPath: string | null;
+  isSandbox?: boolean;
 }
 
 const ROUTE_FILTER_OPTIONS = [
   { label: "ALL", value: "" },
-  { label: "/sep24", value: "/sep24" },
-  { label: "/sep38", value: "/sep38" },
-  { label: "/sep12", value: "/sep12" },
-  { label: "/auth", value: "/auth" },
+  { label: "SEP-24", value: "/sep24" },
+  { label: "SEP-38", value: "/sep38" },
+  { label: "SEP-12", value: "/sep12" },
+  { label: "SEP-10", value: "/auth" },
+];
+
+const STATUS_FILTER_OPTIONS = [
+  { label: "ALL", value: "all" },
+  { label: "2xx", value: "2xx" },
+  { label: "4xx", value: "4xx" },
+  { label: "5xx", value: "5xx" },
 ];
 
 const QUICK_PROBES = [
@@ -33,6 +56,22 @@ const QUICK_PROBES = [
   { label: "/sep38/info", path: "/sep38/info" },
   { label: "/health", path: "/health" },
 ];
+
+function getMethodColorClass(method: string): string {
+  switch (method.toUpperCase()) {
+    case "GET":
+      return "text-text-secondary";
+    case "POST":
+      return "text-text-primary";
+    case "PUT":
+    case "PATCH":
+      return "text-status-4xx";
+    case "DELETE":
+      return "text-status-5xx";
+    default:
+      return "text-text-secondary";
+  }
+}
 
 export default function TrafficPanel({
   events,
@@ -45,11 +84,15 @@ export default function TrafficPanel({
   onToggleAutoRefresh,
   probingSuite,
   probingPath,
+  isSandbox = false,
 }: TrafficPanelProps) {
   const [prefix, setPrefix] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [exported, setExported] = useState(false);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -60,41 +103,95 @@ export default function TrafficPanel({
     };
   }, []);
 
-  // Press "/" outside text inputs to focus search filter; Esc blurs it
+  const filteredEvents = useMemo(() => {
+    const term = searchQuery.trim().toLowerCase();
+    return events.filter((e) => {
+      if (prefix && !e.path.startsWith(prefix)) return false;
+      if (
+        statusFilter === "2xx" &&
+        (e.status_code < 200 || e.status_code >= 300)
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === "4xx" &&
+        (e.status_code < 400 || e.status_code >= 500)
+      ) {
+        return false;
+      }
+      if (statusFilter === "5xx" && e.status_code < 500) {
+        return false;
+      }
+      if (!term) return true;
+      return (
+        e.path.toLowerCase().includes(term) ||
+        e.query.toLowerCase().includes(term) ||
+        e.method.toLowerCase().includes(term) ||
+        String(e.status_code).includes(term) ||
+        (e.request_id?.toLowerCase().includes(term) ?? false)
+      );
+    });
+  }, [events, prefix, statusFilter, searchQuery]);
+
+  // Keyboard shortcuts: "/" focuses search, "Esc" blurs search, "j"/"k" steps through rows
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) {
         return;
       }
-      if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+      if (
+        e.key === "Escape" &&
+        document.activeElement === searchInputRef.current
+      ) {
         searchInputRef.current?.blur();
         return;
       }
-      if (e.key === "/" && !isTextInputEvent(e)) {
+      if (isTextInputEvent(e)) {
+        return;
+      }
+      if (e.key === "/") {
         e.preventDefault();
         searchInputRef.current?.focus();
+        return;
+      }
+      if (
+        (e.key === "j" ||
+          e.key === "k" ||
+          e.key === "ArrowDown" ||
+          e.key === "ArrowUp") &&
+        filteredEvents.length > 0
+      ) {
+        e.preventDefault();
+        const currentIndex = selectedEventId
+          ? filteredEvents.findIndex((evt) => evt.id === selectedEventId)
+          : -1;
+        const delta = e.key === "j" || e.key === "ArrowDown" ? 1 : -1;
+        let nextIndex: number;
+        if (currentIndex === -1) {
+          nextIndex = delta > 0 ? 0 : filteredEvents.length - 1;
+        } else {
+          nextIndex = Math.max(
+            0,
+            Math.min(filteredEvents.length - 1, currentIndex + delta)
+          );
+        }
+        const target = filteredEvents[nextIndex];
+        if (target) {
+          onSelectEvent(target);
+          rowRefs.current[target.id]?.scrollIntoView({ block: "nearest" });
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  // Filter events by prefix and query
-  const filteredEvents = events.filter((e) => {
-    if (prefix && !e.path.startsWith(prefix)) return false;
-    if (!searchQuery.trim()) return true;
-    const term = searchQuery.toLowerCase();
-    return (
-      e.path.toLowerCase().includes(term) ||
-      e.query.toLowerCase().includes(term) ||
-      String(e.status_code).includes(term)
-    );
-  });
+  }, [filteredEvents, selectedEventId, onSelectEvent]);
 
   const handleExportJson = () => {
     if (filteredEvents.length === 0) return;
     const payload = JSON.stringify(filteredEvents, null, 2);
-    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+    const blob = new Blob([payload], {
+      type: "application/json;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -113,297 +210,290 @@ export default function TrafficPanel({
     exportTimerRef.current = setTimeout(() => setExported(false), 1500);
   };
 
-  const getStatusColor = (code: number) => {
-    if (code >= 200 && code < 300) return "text-[#34D399]";
-    if (code >= 400 && code < 500) return "text-[#F59E0B]";
-    return "text-[#F87171]";
-  };
-
   return (
-    <div className="flex flex-col h-full bg-[#111115] text-[#F2F2EE] font-sans text-xs overflow-hidden">
-      {/* 1. Header Toolbar */}
-      <div className="min-h-11 px-3.5 py-1.5 border-b border-[#1E1E24] bg-[#111115] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <span className="font-sans font-semibold text-xs text-[#F2F2EE] tracking-tight">
-            Live Traffic
-          </span>
-
-          {/* Polling Toggle Pill */}
-          <button
-            type="button"
-            onClick={onToggleAutoRefresh}
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#18181E] border border-[#292932] text-[10px] text-[#A0A0AD] hover:text-[#F2F2EE] transition-colors"
-            title="Toggle Polling Pause / Live (Shortcut: P)"
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                autoRefresh ? "bg-[#34D399] animate-pulse" : "bg-[#F59E0B]"
-              }`}
-            />
-            <span className="font-sans font-medium">
-              {autoRefresh ? "Live 2.5s" : "Paused"}
-            </span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Prefix Segmented Control */}
-          <SegmentedControl
-            options={ROUTE_FILTER_OPTIONS}
-            value={prefix}
-            onChange={(val) => setPrefix(String(val))}
-          />
-
+    <div className="flex h-full min-h-0 flex-col bg-panel text-text-primary font-sans text-xs overflow-hidden">
+      {/* 1. Flush h-10 (40px) Toolbar Aligned Across All 3 Panes */}
+      <div className="sticky top-0 z-20 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {/* Search Input */}
-          <div className="relative">
+          <div className="relative min-w-[120px] flex-1 max-w-[200px]">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-text-muted"
+              strokeWidth={1.75}
+            />
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Search (/ to focus)..."
-              aria-label="Filter traffic by path, query, or status"
+              placeholder="Filter path, status... (/)"
+              aria-label="Filter traffic by path, query, status, or request ID"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-[#18181E] border border-[#292932] rounded-md pl-2 pr-5 py-1 text-[11px] text-[#F2F2EE] placeholder-[#646472] font-mono focus:outline-none focus:border-[#3A3A47] w-32 sm:w-40 transition-colors"
+              className="h-7 w-full rounded-[4px] border border-border-subtle bg-panel pl-6 pr-5 font-mono text-[11px] text-text-primary placeholder:text-text-muted focus:border-border-strong focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search filter"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#646472] hover:text-[#F2F2EE]"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
               >
-                ×
+                <X className="h-3 w-3" strokeWidth={1.75} />
               </button>
             )}
           </div>
 
-          {/* Run Suite Primary Button */}
+          {/* SEP Protocol Filter (wide viewports) */}
+          <div className="hidden 2xl:block shrink-0">
+            <SegmentedControl
+              options={ROUTE_FILTER_OPTIONS}
+              value={prefix}
+              onChange={(val) => setPrefix(String(val))}
+              ariaLabel="Filter by SEP protocol"
+            />
+          </div>
+
+          {/* HTTP Status Filter */}
+          <div className="hidden sm:block shrink-0">
+            <SegmentedControl
+              options={STATUS_FILTER_OPTIONS}
+              value={statusFilter}
+              onChange={(val) => setStatusFilter(String(val))}
+              ariaLabel="Filter by HTTP status class"
+            />
+          </div>
+        </div>
+
+        {/* Right Toolbar Actions */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleAutoRefresh}
+            title="Pause / Resume live polling (Shortcut: P)"
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2 font-mono text-[11px] transition-colors cursor-pointer",
+              !autoRefresh
+                ? "border-status-4xx/40 bg-status-4xx/10 text-status-4xx"
+                : "border-border-subtle bg-panel text-text-secondary hover:border-border-strong hover:text-text-primary"
+            )}
+          >
+            {!autoRefresh ? (
+              <Pause className="h-3 w-3" strokeWidth={1.75} />
+            ) : isSandbox ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-status-4xx/80" />
+            ) : (
+              <span className="h-1.5 w-1.5 rounded-full bg-status-2xx" />
+            )}
+            <span>
+              {!autoRefresh ? "Paused" : isSandbox ? "Sandbox" : "Live"}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onRunProbeSuite}
             disabled={probingSuite}
-            className="px-2.5 py-1 rounded-md bg-[#F2F2EE] hover:bg-white text-[#09090B] font-sans text-xs font-semibold transition-all inline-flex items-center gap-1.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] disabled:opacity-50"
-            title="Execute 4 standard protocol probes in sequence"
+            title="Run 4-endpoint SEP protocol probe suite"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] border border-border-subtle bg-panel px-2 font-sans text-[11px] font-medium text-text-primary transition-colors hover:border-border-strong hover:bg-elevated disabled:opacity-40 cursor-pointer"
           >
-            <PlayIcon className="w-3 h-3" />
-            <span>{probingSuite ? "Running..." : "Run Suite"}</span>
+            <Play className="h-3 w-3 text-accent" strokeWidth={1.75} />
+            <span>{probingSuite ? "Running" : "Suite"}</span>
           </button>
 
-          {/* Restrained Export JSON Button */}
           <button
             type="button"
             onClick={handleExportJson}
             disabled={filteredEvents.length === 0}
-            className="px-2.5 py-1 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] hover:border-[#3A3A47] text-[#A0A0AD] hover:text-[#F2F2EE] font-sans text-xs font-medium transition-all inline-flex items-center gap-1.5 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#18181E] disabled:hover:border-[#292932] disabled:hover:text-[#A0A0AD]"
             title={
               filteredEvents.length === 0
-                ? "No filtered traffic events to export"
-                : `Export ${filteredEvents.length} filtered event${filteredEvents.length === 1 ? "" : "s"} as sepbox-traffic.json`
+                ? "No traffic events to export"
+                : `Export ${filteredEvents.length} filtered events as JSON`
             }
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-border-subtle bg-panel text-text-secondary transition-colors hover:border-border-strong hover:bg-elevated hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {exported ? (
-              <CheckIcon className="w-3 h-3 text-[#34D399]" />
+              <Check
+                className="h-3.5 w-3.5 text-status-2xx"
+                strokeWidth={1.75}
+              />
             ) : (
-              <DownloadIcon className="w-3 h-3" />
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
             )}
-            <span>Export JSON</span>
           </button>
 
-          {/* Clear Button */}
           <button
             type="button"
             onClick={onClearTraffic}
-            className="p-1 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] text-[#A0A0AD] hover:text-[#F87171] transition-colors"
-            title="Clear in-memory traffic log"
+            disabled={events.length === 0}
+            title="Clear traffic stream"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-border-subtle bg-panel text-text-secondary transition-colors hover:border-border-strong hover:bg-elevated hover:text-status-5xx disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            <TrashIcon className="w-3.5 h-3.5" />
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
-      {/* 2. Tactile Quick Probe Action Strip */}
-      <div className="px-3.5 py-2 border-b border-[#1E1E24] bg-[#0E0E12] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-        <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-          QUICK PROBES:
-        </span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {QUICK_PROBES.map((probe) => (
-            <button
-              key={probe.path}
-              type="button"
-              onClick={() => onFireProbe(probe.path)}
-              disabled={probingPath === probe.path}
-              className="px-2.5 py-1 rounded-md bg-[#18181E] hover:bg-[#202028] text-[#F2F2EE] text-[11px] border border-[#292932] hover:border-[#3A3A47] transition-all flex items-center gap-1.5 font-mono shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-            >
-              <PlayIcon className="w-2.5 h-2.5 text-[#34D399]" />
-              <span className="text-[9px] font-bold px-1 rounded-[2px] bg-[#09090B] text-[#A0A0AD]">
-                GET
-              </span>
-              <span>{probe.label}</span>
-              {probingPath === probe.path && (
-                <span className="h-1 w-1 rounded-full bg-[#F59E0B] animate-ping" />
-              )}
-            </button>
-          ))}
+      {/* 2. Aligned Column Header Bar */}
+      {filteredEvents.length > 0 && (
+        <div className="flex h-7 shrink-0 items-center gap-3 border-b border-border-subtle border-l-2 border-l-transparent bg-canvas px-3 font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+          <span className="w-[88px] shrink-0">TIME</span>
+          <span className="w-[54px] shrink-0">METHOD</span>
+          <span className="min-w-0 flex-1">ENDPOINT</span>
+          <span className="w-[48px] shrink-0 text-right">STATUS</span>
+          <span className="w-[62px] shrink-0 text-right">LATENCY</span>
         </div>
-      </div>
+      )}
 
-      {/* 3. Main Stream Area (Table or Actionable Empty State) */}
-      <div className="flex-1 overflow-y-auto">
+      {/* 3. Dense Vercel-Logs Stream / Minimal Empty State */}
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle">
         {filteredEvents.length === 0 ? (
-          /* Actionable Empty State — Refined Protocol Quick-Start Card */
-          <div className="h-full flex items-center justify-center p-6">
-            <div className="max-w-md w-full p-6 rounded-lg bg-[#0E0E12] border border-[#1E1E24] shadow-xl text-center space-y-4">
-              <div className="w-10 h-10 rounded-full bg-[#18181E] border border-[#292932] mx-auto flex items-center justify-center text-[#F2F2EE]">
-                <PlayIcon className="w-4 h-4 text-[#34D399]" />
-              </div>
-
-              <div>
-                <h3 className="font-sans font-semibold text-sm text-[#F2F2EE]">
-                  Protocol Quick-Start Launchpad
-                </h3>
-                <p className="text-xs text-[#A0A0AD] font-sans mt-1 leading-relaxed">
-                  SEPBox engine is active on <code className="font-mono text-[#F2F2EE]">localhost:8000</code>. No inbound requests are currently buffered.
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="w-full max-w-sm rounded-md border border-border-subtle bg-canvas p-4 space-y-3">
+              <div className="space-y-1">
+                <p className="font-sans text-xs font-medium text-text-primary">
+                  {events.length === 0
+                    ? "No traffic buffered"
+                    : "No matching requests"}
+                </p>
+                <p className="font-sans text-[11px] text-text-muted">
+                  {events.length === 0
+                    ? "Fire a protocol probe or run the SEP suite to populate the stream."
+                    : "Clear active search or status filters to view buffered events."}
                 </p>
               </div>
 
-              {/* Main Suite Action */}
-              <button
-                type="button"
-                onClick={onRunProbeSuite}
-                disabled={probingSuite}
-                className="w-full py-2 px-4 rounded-md bg-[#F2F2EE] hover:bg-white text-[#09090B] font-sans text-xs font-semibold transition-all inline-flex items-center justify-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] disabled:opacity-50"
-              >
-                <PlayIcon className="w-3.5 h-3.5" />
-                <span>{probingSuite ? "Executing Protocol Probes..." : "Run Probe Suite (4 Requests)"}</span>
-              </button>
-
-              {/* 3 Clickable Scenario Rows */}
-              <div className="space-y-1.5 pt-2 border-t border-[#1E1E24] text-left">
+              {events.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => onFireProbe("/.well-known/stellar.toml")}
-                  className="w-full p-2.5 rounded-md bg-[#141418] hover:bg-[#18181E] border border-[#1E1E24] hover:border-[#292932] transition-all flex items-center justify-between text-xs font-sans group"
+                  onClick={() => {
+                    setPrefix("");
+                    setStatusFilter("all");
+                    setSearchQuery("");
+                  }}
+                  className="inline-flex h-7 items-center rounded-[4px] border border-border-subtle bg-panel px-2.5 font-sans text-[11px] font-medium text-text-primary hover:border-border-strong hover:bg-elevated cursor-pointer"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-[9px] font-mono font-bold px-1 rounded-[2px] bg-[#18181E] text-[#A0A0AD]">
-                      GET
-                    </span>
-                    <span className="text-[#F2F2EE] group-hover:text-white font-medium">
-                      Inspect SEP-1 Discovery
-                    </span>
-                  </div>
-                  <PlayIcon className="w-3 h-3 text-[#646472] group-hover:text-[#34D399] transition-colors" />
+                  Reset Filters
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => onFireProbe("/sep24/info")}
-                  className="w-full p-2.5 rounded-md bg-[#141418] hover:bg-[#18181E] border border-[#1E1E24] hover:border-[#292932] transition-all flex items-center justify-between text-xs font-sans group"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-[9px] font-mono font-bold px-1 rounded-[2px] bg-[#18181E] text-[#A0A0AD]">
-                      GET
+              ) : (
+                <div className="space-y-2 pt-1 border-t border-border-subtle">
+                  <button
+                    type="button"
+                    onClick={onRunProbeSuite}
+                    disabled={probingSuite}
+                    className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-[4px] border border-accent bg-accent px-3 font-sans text-xs font-medium text-text-primary transition-colors hover:border-accent-hover hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                  >
+                    <Play className="h-3 w-3" strokeWidth={1.75} />
+                    <span>
+                      {probingSuite ? "Running Suite..." : "Run Probe Suite"}
                     </span>
-                    <span className="text-[#F2F2EE] group-hover:text-white font-medium">
-                      Check SEP-24 Capabilities
-                    </span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {QUICK_PROBES.map((probe) => (
+                      <button
+                        key={probe.path}
+                        type="button"
+                        onClick={() => onFireProbe(probe.path)}
+                        disabled={probingPath === probe.path}
+                        className="flex h-7 items-center justify-between rounded-[4px] border border-border-subtle bg-panel px-2 font-mono text-[10px] text-text-secondary transition-colors hover:border-border-strong hover:bg-elevated hover:text-text-primary cursor-pointer"
+                      >
+                        <span className="truncate">{probe.label}</span>
+                        <Play
+                          className="h-2.5 w-2.5 shrink-0 text-text-muted"
+                          strokeWidth={1.75}
+                        />
+                      </button>
+                    ))}
                   </div>
-                  <PlayIcon className="w-3 h-3 text-[#646472] group-hover:text-[#34D399] transition-colors" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onFireProbe("/sep38/info")}
-                  className="w-full p-2.5 rounded-md bg-[#141418] hover:bg-[#18181E] border border-[#1E1E24] hover:border-[#292932] transition-all flex items-center justify-between text-xs font-sans group"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-[9px] font-mono font-bold px-1 rounded-[2px] bg-[#18181E] text-[#A0A0AD]">
-                      GET
-                    </span>
-                    <span className="text-[#F2F2EE] group-hover:text-white font-medium">
-                      Fetch SEP-38 FX Pricing
-                    </span>
-                  </div>
-                  <PlayIcon className="w-3 h-3 text-[#646472] group-hover:text-[#34D399] transition-colors" />
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           </div>
         ) : (
-          /* Dense Scannable Traffic Table */
-          <table className="w-full text-left text-xs border-collapse font-mono">
-            <thead className="bg-[#0E0E12] text-[#646472] text-[10px] uppercase font-sans font-medium tracking-[0.06em] sticky top-0 border-b border-[#1E1E24] z-10">
-              <tr>
-                <th className="py-2 px-3 w-20">TIME</th>
-                <th className="py-2 px-2 w-14">METHOD</th>
-                <th className="py-2 px-3">ENDPOINT</th>
-                <th className="py-2 px-2 w-16">STATUS</th>
-                <th className="py-2 px-3 w-24 text-right">LATENCY</th>
-                <th className="py-2 px-2 w-16 text-center">CHAOS</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1E1E24]">
-              {filteredEvents.map((evt) => {
-                const timeStr = new Date(evt.timestamp).toLocaleTimeString();
-                const isSelected = selectedEventId === evt.id;
-                return (
-                  <tr
-                    key={evt.id}
-                    onClick={() => onSelectEvent(evt)}
-                    className={`cursor-pointer transition-colors relative ${
-                      isSelected
-                        ? "bg-[#1C1C24] text-[#F2F2EE]"
-                        : "hover:bg-[#141418] text-[#A0A0AD]"
-                    }`}
-                  >
-                    <td className="py-2 px-3 text-[11px] tabular-nums whitespace-nowrap text-[#646472] relative">
-                      {isSelected && (
-                        <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[#F2F2EE]" />
-                      )}
-                      {timeStr}
-                    </td>
-                    <td className="py-2 px-2 whitespace-nowrap">
-                      <span className="font-semibold text-[11px] text-[#F2F2EE]">
-                        {evt.method}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 font-medium max-w-[240px] truncate text-[#F2F2EE]">
-                      {evt.path}
-                      {evt.query ? (
-                        <span className="text-[#646472]">?{evt.query}</span>
-                      ) : null}
-                    </td>
-                    <td className="py-2 px-2 whitespace-nowrap tabular-nums">
-                      <span className={`font-semibold ${getStatusColor(evt.status_code)}`}>
-                        {evt.status_code}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap text-[#A0A0AD]">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <span className="text-[11px]">{evt.duration_ms} ms</span>
-                        <div className="w-8 bg-[#18181E] h-1 rounded-full overflow-hidden shrink-0 hidden sm:block">
-                          <div
-                            className="bg-[#34D399] h-full"
-                            style={{ width: `${Math.min(100, Math.max(10, (evt.duration_ms / 100) * 100))}%` }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-2 px-2 text-center whitespace-nowrap">
-                      {evt.chaos_injected ? (
-                        <span className="text-[9px] font-semibold text-[#F59E0B] tracking-wider px-1 py-0.5 rounded-[2px] bg-[#F59E0B]/10 border border-[#F59E0B]/30">
-                          ARMED
-                        </span>
-                      ) : (
-                        <span className="text-[#292932] text-[10px]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          filteredEvents.map((evt) => {
+            const isSelected = selectedEventId === evt.id;
+            const sepLabel = getSepProtocolLabel(evt.path);
+            const highLatency = evt.duration_ms >= 500;
+
+            return (
+              <button
+                key={evt.id}
+                ref={(el) => {
+                  rowRefs.current[evt.id] = el;
+                }}
+                type="button"
+                onClick={() => onSelectEvent(evt)}
+                className={cn(
+                  "relative flex h-8 w-full items-center gap-3 px-3 text-left transition-colors cursor-pointer focus:outline-none",
+                  "border-l-2",
+                  isSelected
+                    ? "border-l-accent bg-elevated text-text-primary"
+                    : evt.chaos_injected
+                    ? "border-l-chaos-armed/60 bg-chaos-armed/[0.03] hover:bg-elevated"
+                    : "border-l-transparent hover:bg-elevated"
+                )}
+              >
+                {/* TIME (88px) */}
+                <span className="mono-data w-[88px] shrink-0 text-[11px] text-text-muted">
+                  {formatTimestampMs(evt.timestamp)}
+                </span>
+
+                {/* METHOD (54px) */}
+                <span
+                  className={cn(
+                    "mono-data w-[54px] shrink-0 text-[11px] font-semibold",
+                    getMethodColorClass(evt.method)
+                  )}
+                >
+                  {evt.method}
+                </span>
+
+                {/* ENDPOINT (flex-1) */}
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="mono-data truncate text-xs text-text-primary">
+                    {evt.path}
+                    {evt.query ? (
+                      <span className="text-text-muted">?{evt.query}</span>
+                    ) : null}
+                  </span>
+
+                  {sepLabel && (
+                    <span className="shrink-0 rounded-[3px] border border-border-subtle bg-canvas px-1 py-px font-mono text-[9px] leading-none text-text-muted">
+                      {sepLabel}
+                    </span>
+                  )}
+
+                  {evt.chaos_injected && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded-[3px] border border-chaos-armed/40 bg-chaos-armed/10 px-1 py-px font-mono text-[9px] font-semibold leading-none text-chaos-armed"
+                      title="Chaos fault injected"
+                    >
+                      <AlertTriangle className="h-2.5 w-2.5" strokeWidth={2} />
+                      <span>FAULT</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* STATUS (48px) */}
+                <span
+                  className={cn(
+                    "mono-data w-[48px] shrink-0 text-right text-[11px] font-semibold",
+                    getStatusColorClass(evt.status_code)
+                  )}
+                >
+                  {evt.status_code}
+                </span>
+
+                {/* LATENCY (62px) */}
+                <span
+                  className={cn(
+                    "mono-data w-[62px] shrink-0 text-right text-[11px]",
+                    highLatency ? "text-status-4xx" : "text-text-secondary"
+                  )}
+                >
+                  {evt.duration_ms.toFixed(1)}ms
+                </span>
+              </button>
+            );
+          })
         )}
       </div>
     </div>

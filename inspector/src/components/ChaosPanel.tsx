@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Zap } from "lucide-react";
 import { ChaosConfigUpdate, ChaosSnapshot } from "../types";
 import { resetChaos, updateChaos } from "../lib/api";
+import { cn } from "../lib/cn";
 import Switch from "./Switch";
 import SegmentedControl from "./SegmentedControl";
 import Slider from "./Slider";
-import { ZapIcon } from "./Icons";
 
 interface ChaosPanelProps {
   initialChaos: ChaosSnapshot | null;
@@ -39,7 +40,9 @@ export default function ChaosPanel({
   const [latencyMs, setLatencyMs] = useState(0);
   const [errorRate, setErrorRate] = useState(0.0);
   const [corruptJson, setCorruptJson] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("Injected SEPBox chaos fault");
+  const [errorMessage, setErrorMessage] = useState(
+    "Injected SEPBox chaos fault"
+  );
 
   const [applying, setApplying] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -57,7 +60,6 @@ export default function ChaosPanel({
     }
   }, [initialChaos]);
 
-  // Form dirty state check
   const isDirty = Boolean(
     initialChaos &&
       (enabled !== initialChaos.enabled ||
@@ -86,10 +88,12 @@ export default function ChaosPanel({
       };
       const res = await updateChaos(payload);
       onChaosUpdated(res);
-      setFeedback("Rules applied to engine.");
-      setTimeout(() => setFeedback(null), 2500);
+      setFeedback("Rules applied.");
+      setTimeout(() => setFeedback(null), 2200);
     } catch (err: unknown) {
-      setFeedback(`Apply failed: ${err instanceof Error ? err.message : String(err)}`);
+      setFeedback(
+        `Apply failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setApplying(false);
     }
@@ -108,16 +112,20 @@ export default function ChaosPanel({
       setErrorRate(res.error_rate);
       setCorruptJson(res.corrupt_json);
       setErrorMessage(res.error_message);
-      setFeedback("Fault parameters reset to bypass.");
-      setTimeout(() => setFeedback(null), 2500);
+      setFeedback("Reset to idle.");
+      setTimeout(() => setFeedback(null), 2200);
     } catch (err: unknown) {
-      setFeedback(`Reset failed: ${err instanceof Error ? err.message : String(err)}`);
+      setFeedback(
+        `Reset failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setResetting(false);
     }
   };
 
-  const applyPreset = (type: "sep24_outage" | "slow_network" | "corrupt_sep38") => {
+  const applyPreset = (
+    type: "sep24_outage" | "slow_anchor" | "corrupt_sep38"
+  ) => {
     if (type === "sep24_outage") {
       const update: Partial<ChaosConfigUpdate> = {
         enabled: true,
@@ -136,7 +144,7 @@ export default function ChaosPanel({
       setCorruptJson(false);
       setErrorMessage("SEP-24 Service Outage: Injected Chaos Fault");
       handleApply(update);
-    } else if (type === "slow_network") {
+    } else if (type === "slow_anchor") {
       const update: Partial<ChaosConfigUpdate> = {
         enabled: true,
         target_prefix: "/sep",
@@ -171,282 +179,253 @@ export default function ChaosPanel({
     }
   };
 
-  const stats = initialChaos?.stats;
-
   return (
-    <div className="flex flex-col justify-between flex-1 bg-[#0D0D10] text-[#F2F2EE] font-sans text-xs">
-      <div className="p-3.5 space-y-3.5">
-        {/* Master Toggle Row */}
-        <div
-          className={`p-3 rounded-md transition-all ${
-            isArmed
-              ? "bg-[#18181E] border border-[#F59E0B]/30"
-              : "bg-[#18181E] border border-[#1E1E24]"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-sans font-semibold text-xs text-[#F2F2EE]">
-                  Fault Injection
-                </span>
-                <span
-                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-[3px] border uppercase tracking-wider ${
-                    isArmed
-                      ? "bg-[#F59E0B]/10 border-[#F59E0B]/40 text-[#F59E0B]"
-                      : "bg-[#09090B] border-[#292932] text-[#646472]"
-                  }`}
-                >
-                  {isArmed ? "ARMED" : "STANDBY"}
-                </span>
-              </div>
-              <p className="text-[11px] text-[#A0A0AD] font-sans mt-0.5">
-                Simulate protocol outages, latency & corrupt JSON
-              </p>
-            </div>
-            <Switch
-              checked={enabled}
-              onChange={(val) => setEnabled(val)}
-              armedColor={true}
-              label="Toggle Fault Injection"
-            />
-          </div>
-        </div>
-
-        {/* 3 Compact Presets */}
-        <div>
-          <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472] block mb-1.5">
-            FAULT PRESETS
-          </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyPreset("sep24_outage")}
-              className="p-2 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] hover:border-[#3A3A47] text-left transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] group"
-            >
-              <div className="flex items-center gap-1.5">
-                <ZapIcon className="w-3 h-3 text-[#A0A0AD] group-hover:text-[#F2F2EE]" />
-                <span className="text-[11px] font-sans font-medium text-[#F2F2EE]">
-                  503 Outage
-                </span>
-              </div>
-              <div className="text-[10px] font-mono text-[#646472] mt-0.5">
-                /sep24 100%
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyPreset("slow_network")}
-              className="p-2 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] hover:border-[#3A3A47] text-left transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] group"
-            >
-              <div className="flex items-center gap-1.5">
-                <ZapIcon className="w-3 h-3 text-[#A0A0AD] group-hover:text-[#F2F2EE]" />
-                <span className="text-[11px] font-sans font-medium text-[#F2F2EE]">
-                  1200ms Delay
-                </span>
-              </div>
-              <div className="text-[10px] font-mono text-[#646472] mt-0.5">
-                /sep routes
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyPreset("corrupt_sep38")}
-              className="p-2 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] hover:border-[#3A3A47] text-left transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] group"
-            >
-              <div className="flex items-center gap-1.5">
-                <ZapIcon className="w-3 h-3 text-[#A0A0AD] group-hover:text-[#F2F2EE]" />
-                <span className="text-[11px] font-sans font-medium text-[#F2F2EE]">
-                  Corrupt JSON
-                </span>
-              </div>
-              <div className="text-[10px] font-mono text-[#646472] mt-0.5">
-                Truncated
-              </div>
-            </button>
-          </div>
-        </div>
-
-        {/* Segmented Controls for Route & Status */}
-        <div className="space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-                TARGET ROUTE PREFIX
+    <div className="flex flex-1 flex-col bg-panel text-text-primary font-sans text-xs divide-y divide-border-subtle">
+      {/* 1. Master Fault Toggle */}
+      <div
+        className={cn(
+          "px-3.5 py-3 transition-colors",
+          isArmed && "border-l-2 border-l-chaos-armed bg-chaos-armed/[0.04]"
+        )}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-sans text-xs font-semibold text-text-primary">
+                Fault Injection
               </span>
-              <span className="text-[10px] font-mono text-[#646472]">
-                path.startswith()
+              <span
+                className={cn(
+                  "rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider",
+                  isArmed
+                    ? "border-chaos-armed/40 bg-chaos-armed/10 text-chaos-armed"
+                    : "border-border-subtle bg-canvas text-text-muted"
+                )}
+              >
+                {isArmed ? "ARMED" : "IDLE"}
               </span>
             </div>
-            <SegmentedControl
-              options={PREFIX_OPTIONS}
-              value={targetPrefix}
-              onChange={(val) => setTargetPrefix(String(val))}
-              className="w-full justify-between"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-                INJECTED HTTP STATUS
-              </span>
-              <span className="text-[10px] font-mono text-[#646472]">
-                error code
-              </span>
-            </div>
-            <SegmentedControl
-              options={STATUS_OPTIONS}
-              value={errorStatus}
-              onChange={(val) => setErrorStatus(Number(val))}
-              className="w-full justify-between"
-            />
-          </div>
-        </div>
-
-        {/* Custom Sleek Sliders */}
-        <div className="space-y-2.5">
-          <div className="p-2.5 rounded-md bg-[#18181E] border border-[#1E1E24]">
-            <div className="flex justify-between items-baseline mb-1">
-              <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#A0A0AD]">
-                ARTIFICIAL LATENCY
-              </span>
-              <span className="font-mono font-semibold text-xs text-[#F2F2EE] tabular-nums">
-                {latencyMs} ms
-              </span>
-            </div>
-            <Slider
-              min={0}
-              max={5000}
-              step={50}
-              value={latencyMs}
-              onChange={(val) => setLatencyMs(val)}
-              armedColor={isArmed}
-              ariaLabel="Artificial latency in milliseconds"
-            />
-            <div className="flex justify-between text-[10px] font-mono text-[#646472] tabular-nums mt-0.5">
-              <span>0 ms</span>
-              <span>2500 ms</span>
-              <span>5000 ms</span>
-            </div>
-          </div>
-
-          <div className="p-2.5 rounded-md bg-[#18181E] border border-[#1E1E24]">
-            <div className="flex justify-between items-baseline mb-1">
-              <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#A0A0AD]">
-                ERROR INJECTION RATE
-              </span>
-              <span className="font-mono font-semibold text-xs text-[#F2F2EE] tabular-nums">
-                {Math.round(errorRate * 100)}%
-              </span>
-            </div>
-            <Slider
-              min={0}
-              max={1}
-              step={0.05}
-              value={errorRate}
-              onChange={(val) => setErrorRate(val)}
-              armedColor={isArmed}
-              ariaLabel="Error injection rate"
-            />
-            <div className="flex justify-between text-[10px] font-mono text-[#646472] tabular-nums mt-0.5">
-              <span>0% (Bypass)</span>
-              <span>50%</span>
-              <span>100%</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Truncate / Corrupt JSON Row */}
-        <div className="flex items-center justify-between p-2.5 rounded-md bg-[#18181E] border border-[#1E1E24]">
-          <div>
-            <span className="text-xs font-sans font-medium text-[#F2F2EE] block">
-              Truncate / Corrupt JSON
-            </span>
-            <span className="text-[10px] text-[#A0A0AD] font-sans">
-              Returns truncated string to test client deserializers
-            </span>
+            <p className="mt-0.5 font-sans text-[11px] text-text-secondary">
+              Inject latency, HTTP outages & truncated JSON
+            </p>
           </div>
           <Switch
-            checked={corruptJson}
-            onChange={(val) => setCorruptJson(val)}
-            armedColor={true}
-            label="Toggle Corrupt JSON"
+            checked={enabled}
+            onChange={(val) => setEnabled(val)}
+            armedColor={isArmed || enabled}
+            label="Toggle Fault Injection"
+          />
+        </div>
+      </div>
+
+      {/* 2. 3 Compact One-Click Presets */}
+      <div className="px-3.5 py-3 space-y-2">
+        <span className="block font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+          Presets
+        </span>
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => applyPreset("slow_anchor")}
+            className="flex h-7 items-center justify-center gap-1 rounded-[4px] border border-border-subtle bg-canvas px-1.5 font-sans text-[11px] font-medium text-text-primary transition-colors hover:border-border-strong hover:bg-elevated cursor-pointer"
+          >
+            <Zap
+              className="h-3 w-3 shrink-0 text-text-muted"
+              strokeWidth={1.75}
+            />
+            <span className="truncate">Slow 1.2s</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applyPreset("sep24_outage")}
+            className="flex h-7 items-center justify-center gap-1 rounded-[4px] border border-border-subtle bg-canvas px-1.5 font-sans text-[11px] font-medium text-text-primary transition-colors hover:border-border-strong hover:bg-elevated cursor-pointer"
+          >
+            <Zap
+              className="h-3 w-3 shrink-0 text-text-muted"
+              strokeWidth={1.75}
+            />
+            <span className="truncate">503 Outage</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applyPreset("corrupt_sep38")}
+            className="flex h-7 items-center justify-center gap-1 rounded-[4px] border border-border-subtle bg-canvas px-1.5 font-sans text-[11px] font-medium text-text-primary transition-colors hover:border-border-strong hover:bg-elevated cursor-pointer"
+          >
+            <Zap
+              className="h-3 w-3 shrink-0 text-text-muted"
+              strokeWidth={1.75}
+            />
+            <span className="truncate">Corrupt JSON</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Target Route Prefix & HTTP Status */}
+      <div className="px-3.5 py-3 space-y-2.5">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+              Target Route Prefix
+            </span>
+            <span className="font-mono text-[10px] text-text-muted">
+              prefix
+            </span>
+          </div>
+          <SegmentedControl
+            options={PREFIX_OPTIONS}
+            value={targetPrefix}
+            onChange={(val) => setTargetPrefix(String(val))}
+            className="w-full justify-between"
+            ariaLabel="Chaos target route prefix"
           />
         </div>
 
-        {/* Injected Error Message */}
         <div>
-          <label className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472] block mb-1">
-            INJECTED ERROR MESSAGE
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+              Injected Status
+            </span>
+            <span className="font-mono text-[10px] text-text-muted">HTTP</span>
+          </div>
+          <SegmentedControl
+            options={STATUS_OPTIONS}
+            value={errorStatus}
+            onChange={(val) => setErrorStatus(Number(val))}
+            className="w-full justify-between"
+            ariaLabel="Injected HTTP status code"
+          />
+        </div>
+      </div>
+
+      {/* 4. Artificial Latency (Flat Section) */}
+      <div className="px-3.5 py-3 space-y-1">
+        <div className="flex items-baseline justify-between">
+          <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-secondary">
+            Artificial Latency
+          </span>
+          <span className="mono-data text-xs font-semibold text-text-primary">
+            {latencyMs} ms
+          </span>
+        </div>
+        <div className="px-0.5">
+          <Slider
+            min={0}
+            max={5000}
+            step={50}
+            value={latencyMs}
+            onChange={(val) => setLatencyMs(val)}
+            armedColor={isArmed}
+            ariaLabel="Artificial latency in milliseconds"
+          />
+        </div>
+        <div className="flex justify-between font-mono text-[10px] text-text-muted tabular-nums">
+          <span>0 ms</span>
+          <span>2500 ms</span>
+          <span>5000 ms</span>
+        </div>
+      </div>
+
+      {/* 5. Failure Rate (Flat Section) */}
+      <div className="px-3.5 py-3 space-y-1">
+        <div className="flex items-baseline justify-between">
+          <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-secondary">
+            Failure Rate
+          </span>
+          <span className="mono-data text-xs font-semibold text-text-primary">
+            {Math.round(errorRate * 100)}%
+          </span>
+        </div>
+        <div className="px-0.5">
+          <Slider
+            min={0}
+            max={1}
+            step={0.05}
+            value={errorRate}
+            onChange={(val) => setErrorRate(val)}
+            armedColor={isArmed}
+            ariaLabel="Failure rate percentage"
+          />
+        </div>
+        <div className="flex justify-between font-mono text-[10px] text-text-muted tabular-nums">
+          <span>0%</span>
+          <span>50%</span>
+          <span>100%</span>
+        </div>
+      </div>
+
+      {/* 6. Truncate / Corrupt JSON (Flat Section) */}
+      <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+        <div className="min-w-0">
+          <span className="block font-sans text-xs font-medium text-text-primary">
+            Truncate / Corrupt JSON
+          </span>
+          <span className="block font-sans text-[10px] text-text-muted">
+            Emit malformed payload to test client parsers
+          </span>
+        </div>
+        <Switch
+          checked={corruptJson}
+          onChange={(val) => setCorruptJson(val)}
+          armedColor={isArmed || corruptJson}
+          label="Toggle Corrupt JSON"
+        />
+      </div>
+
+      {/* 7. Injected Error Message + Primary Apply / Reset */}
+      <div className="px-3.5 py-3 space-y-3">
+        <div>
+          <label className="mb-1.5 block font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+            Injected Error Message
           </label>
           <input
             type="text"
             value={errorMessage}
             onChange={(e) => setErrorMessage(e.target.value)}
-            className="w-full bg-[#18181E] border border-[#1E1E24] rounded-md px-2.5 py-1.5 text-[#F2F2EE] text-xs font-mono focus:outline-none focus:border-[#3A3A47] transition-colors"
+            className="h-7 w-full rounded-[4px] border border-border-subtle bg-canvas px-2.5 font-mono text-[11px] text-text-primary focus:border-border-strong focus:outline-none transition-colors"
           />
         </div>
 
-        {/* Feedback message */}
         {feedback && (
-          <div className="text-[11px] font-mono text-[#F59E0B] py-0.5">
+          <div
+            className={cn(
+              "font-mono text-[11px]",
+              isArmed ? "text-chaos-armed" : "text-text-secondary"
+            )}
+          >
             {feedback}
           </div>
         )}
 
-        {/* Action Bar (Restrained: calm zinc when clean; bone-white only when dirty) */}
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => handleApply()}
             disabled={applying}
-            className={`flex-1 py-1.5 px-3 rounded-md font-sans text-xs transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] disabled:opacity-50 ${
+            className={cn(
+              "h-7 flex-1 rounded-[4px] border px-3 font-sans text-xs transition-colors disabled:opacity-50 cursor-pointer",
               isDirty
-                ? "bg-[#F2F2EE] hover:bg-white text-[#09090B] font-semibold"
-                : "bg-[#1C1C22] hover:bg-[#24242C] text-[#A0A0AD] hover:text-[#F2F2EE] border border-[#2E2E38] font-medium"
-            }`}
+                ? "border-chaos-armed bg-chaos-armed text-[#09090B] font-semibold hover:bg-chaos-armed/90"
+                : isArmed
+                ? "border-chaos-armed/50 bg-chaos-armed/15 text-chaos-armed font-medium hover:bg-chaos-armed/25"
+                : "border-[#F2F2EE] bg-[#F2F2EE] text-[#09090B] font-semibold hover:bg-white"
+            )}
           >
-            {applying ? "Applying..." : isDirty ? "Apply Rules *" : "Apply Rules"}
+            {applying
+              ? "Applying..."
+              : isDirty
+              ? "Apply Rules *"
+              : "Apply Rules"}
           </button>
           <button
             type="button"
             onClick={handleReset}
             disabled={resetting}
-            className="py-1.5 px-3 rounded-md bg-[#18181E] hover:bg-[#202028] border border-[#292932] text-[#A0A0AD] hover:text-[#F2F2EE] font-sans text-xs transition-colors disabled:opacity-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+            className="h-7 rounded-[4px] border border-border-subtle bg-canvas px-3 font-sans text-xs text-text-secondary transition-colors hover:border-border-strong hover:bg-elevated hover:text-text-primary disabled:opacity-50 cursor-pointer"
           >
             {resetting ? "Resetting..." : "Reset"}
           </button>
-        </div>
-
-        {/* Compact Telemetry Box (Directly below Action Bar, NO gap) */}
-        <div className="grid grid-cols-3 divide-x divide-[#1E1E24] border border-[#1E1E24] bg-[#18181E] rounded-md text-center py-2 shrink-0">
-          <div>
-            <span className="text-[9px] uppercase font-sans font-medium text-[#646472] block tracking-[0.06em]">
-              INSPECTED
-            </span>
-            <span className="text-xs font-mono font-semibold text-[#F2F2EE] tabular-nums">
-              {stats?.total_inspected ?? 0}
-            </span>
-          </div>
-          <div>
-            <span className="text-[9px] uppercase font-sans font-medium text-[#646472] block tracking-[0.06em]">
-              ERRORS
-            </span>
-            <span className="text-xs font-mono font-semibold text-[#F59E0B] tabular-nums">
-              {stats?.injected_errors ?? 0}
-            </span>
-          </div>
-          <div>
-            <span className="text-[9px] uppercase font-sans font-medium text-[#646472] block tracking-[0.06em]">
-              DELAYS
-            </span>
-            <span className="text-xs font-mono font-semibold text-[#F2F2EE] tabular-nums">
-              {stats?.injected_delays ?? 0}
-            </span>
-          </div>
         </div>
       </div>
     </div>

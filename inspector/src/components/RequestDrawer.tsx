@@ -11,6 +11,7 @@ interface RequestDrawerProps {
   probeResult: ProbeResult | null;
   anchor: AnchorInfo | null;
   onFireProbe: (path: string) => void;
+  isSandbox?: boolean;
 }
 
 export default function RequestDrawer({
@@ -20,6 +21,7 @@ export default function RequestDrawer({
   probeResult,
   anchor,
   onFireProbe,
+  isSandbox = false,
 }: RequestDrawerProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -38,6 +40,7 @@ export default function RequestDrawer({
             anchor={anchor}
             onClose={() => onOpenChange(false)}
             onFireProbe={onFireProbe}
+            isSandbox={isSandbox}
           />
         </Dialog.Content>
       </Dialog.Portal>

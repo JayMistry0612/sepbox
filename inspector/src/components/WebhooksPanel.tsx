@@ -1,6 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { WebhookDelivery, WebhookSubscription } from "../types";
 import {
   createWebhook,
@@ -9,41 +19,56 @@ import {
   fetchWebhooks,
   replayDelivery,
 } from "../lib/api";
+import { formatTimestampMs, getStatusColorClass } from "../lib/format";
+import { cn } from "../lib/cn";
 import SegmentedControl from "./SegmentedControl";
-import { CopyIcon, CheckIcon, TrashIcon, RefreshIcon } from "./Icons";
 
 interface WebhooksPanelProps {
   onRefreshOverview?: () => void;
 }
 
 const EVENT_OPTIONS = [
-  { label: "sep24.transaction.updated", value: "sep24.transaction.updated" },
+  { label: "sep24.tx.updated", value: "sep24.transaction.updated" },
   { label: "* (All)", value: "*" },
 ];
 
-export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps) {
+export default function WebhooksPanel({
+  onRefreshOverview,
+}: WebhooksPanelProps) {
   const [subscriptions, setSubscriptions] = useState<WebhookSubscription[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Form State
+  // Registration form
   const [url, setUrl] = useState("");
-  const [selectedEvent, setSelectedEvent] = useState("sep24.transaction.updated");
-  const [customSecret, setCustomSecret] = useState("");
+  const [selectedEvent, setSelectedEvent] = useState(
+    "sep24.transaction.updated"
+  );
   const [registering, setRegistering] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // One-time secret display banner
+  // One-time secret banner
   const [newlyCreatedSecret, setNewlyCreatedSecret] = useState<{
     id: string;
     secret: string;
   } | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
 
-  // Replay state
+  // Replay & expand state
   const [replayingId, setReplayingId] = useState<string | null>(null);
-  const [expandedDeliveryId, setExpandedDeliveryId] = useState<string | null>(null);
+  const [replayedId, setReplayedId] = useState<string | null>(null);
+  const [expandedDeliveryId, setExpandedDeliveryId] = useState<string | null>(
+    null
+  );
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  const subUrlById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sub of subscriptions) {
+      map.set(sub.id, sub.url);
+    }
+    return map;
+  }, [subscriptions]);
 
   const loadData = async () => {
     try {
@@ -55,7 +80,7 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
       setSubscriptions(subsRes.subscriptions || []);
       setDeliveries(delsRes.deliveries || []);
     } catch {
-      // ignore network errors if engine offline
+      // handled via sandbox fallback in api.ts
     } finally {
       setLoading(false);
     }
@@ -79,7 +104,6 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
     try {
       const res = await createWebhook({
         url: url.trim(),
-        secret: customSecret.trim() ? customSecret.trim() : undefined,
         events: [selectedEvent],
         enabled: true,
       });
@@ -89,11 +113,10 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
       }
 
       setUrl("");
-      setCustomSecret("");
-      setActionFeedback("Webhook registered.");
+      setActionFeedback("Webhook subscription added.");
       await loadData();
       onRefreshOverview?.();
-      setTimeout(() => setActionFeedback(null), 3000);
+      setTimeout(() => setActionFeedback(null), 2500);
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -107,9 +130,11 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
       setSubscriptions((prev) => prev.filter((s) => s.id !== id));
       setActionFeedback("Subscription removed.");
       onRefreshOverview?.();
-      setTimeout(() => setActionFeedback(null), 3000);
+      setTimeout(() => setActionFeedback(null), 2500);
     } catch (err: unknown) {
-      setActionFeedback(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionFeedback(
+        `Delete failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   };
 
@@ -117,14 +142,20 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
     setReplayingId(id);
     try {
       const updated = await replayDelivery(id);
-      setDeliveries((prev) =>
-        prev.map((d) => (d.id === id ? updated : d))
+      setDeliveries((prev) => prev.map((d) => (d.id === id ? updated : d)));
+      setReplayedId(id);
+      setActionFeedback(
+        `Replayed ${id.slice(0, 10)} -> HTTP ${updated.http_status ?? 200}`
       );
-      setActionFeedback(`Delivery ${id.slice(0, 8)} replayed.`);
       onRefreshOverview?.();
-      setTimeout(() => setActionFeedback(null), 3000);
+      setTimeout(() => {
+        setReplayedId((curr) => (curr === id ? null : curr));
+      }, 2000);
+      setTimeout(() => setActionFeedback(null), 2800);
     } catch (err: unknown) {
-      setActionFeedback(`Replay failed: ${err instanceof Error ? err.message : String(err)}`);
+      setActionFeedback(
+        `Replay failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setReplayingId(null);
     }
@@ -134,248 +165,304 @@ export default function WebhooksPanel({ onRefreshOverview }: WebhooksPanelProps)
     if (!newlyCreatedSecret) return;
     navigator.clipboard.writeText(newlyCreatedSecret.secret);
     setCopiedSecret(true);
-    setTimeout(() => setCopiedSecret(false), 2000);
+    setTimeout(() => setCopiedSecret(false), 1800);
   };
 
   return (
-    <div className="flex flex-col flex-1 bg-[#0D0D10] text-[#F2F2EE] font-sans text-xs overflow-y-auto">
-      <div className="p-3.5 space-y-3.5">
-        {/* One-Time Secret Alert Banner */}
-        {newlyCreatedSecret && (
-          <div className="bg-[#18181E] border border-[#F59E0B]/40 rounded-md p-3 text-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-sans font-semibold text-[#F59E0B] uppercase tracking-[0.06em]">
-                SIGNING SECRET GENERATED (ONE-TIME VIEW)
-              </span>
-              <button
-                type="button"
-                onClick={() => setNewlyCreatedSecret(null)}
-                className="text-[10px] text-[#A0A0AD] hover:text-[#F2F2EE]"
-              >
-                Dismiss
-              </button>
-            </div>
-            <p className="text-[11px] text-[#A0A0AD] font-sans">
-              Store this secret securely to verify HMAC signatures:
-            </p>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 bg-[#09090B] border border-[#1E1E24] px-2 py-1 rounded-[3px] text-[#F2F2EE] text-[11px] font-mono select-all truncate">
-                {newlyCreatedSecret.secret}
-              </code>
-              <button
-                type="button"
-                onClick={handleCopySecret}
-                className="px-2.5 py-1 rounded-md bg-[#F2F2EE] hover:bg-white text-[#09090B] font-sans font-semibold text-[11px] transition-colors shrink-0 flex items-center gap-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-              >
-                {copiedSecret ? <CheckIcon className="w-3 h-3" /> : <CopyIcon className="w-3 h-3" />}
-                <span>{copiedSecret ? "Copied" : "Copy"}</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Action feedback */}
-        {actionFeedback && (
-          <div className="text-[11px] font-mono text-[#F59E0B]">
-            {actionFeedback}
-          </div>
-        )}
-
-        {/* Registration Form */}
-        <form onSubmit={handleRegister} className="space-y-2.5">
-          <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472] block">
-            REGISTER WEBHOOK LISTENER
-          </span>
-
-          <div className="space-y-2">
-            <input
-              type="text"
-              required
-              placeholder="http://localhost:9000/webhook or https://..."
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              className="w-full bg-[#18181E] border border-[#1E1E24] rounded-md px-2.5 py-1.5 text-[#F2F2EE] text-xs font-mono focus:outline-none focus:border-[#3A3A47] transition-colors"
-            />
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-              <SegmentedControl
-                options={EVENT_OPTIONS}
-                value={selectedEvent}
-                onChange={(val) => setSelectedEvent(String(val))}
-              />
-
-              <button
-                type="submit"
-                disabled={registering}
-                className="px-3 py-1.5 rounded-md bg-[#F2F2EE] hover:bg-white text-[#09090B] font-sans text-xs font-semibold transition-all disabled:opacity-50 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-              >
-                {registering ? "Subscribing..." : "Subscribe"}
-              </button>
-            </div>
-          </div>
-
-          {formError && (
-            <p className="text-[11px] text-[#F87171] font-sans">{formError}</p>
-          )}
-        </form>
-
-        {/* Subscriptions List */}
-        <div className="space-y-2 pt-2 border-t border-[#1E1E24]">
+    <div className="flex flex-1 flex-col bg-panel text-text-primary font-sans text-xs overflow-y-auto divide-y divide-border-subtle">
+      {/* One-Time Signing Secret Alert */}
+      {newlyCreatedSecret && (
+        <div className="bg-canvas px-3.5 py-3 space-y-2 border-l-2 border-l-status-4xx">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              ACTIVE SUBSCRIPTIONS ({subscriptions.length})
+            <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-status-4xx">
+              HMAC Signing Secret (One-Time View)
             </span>
             <button
               type="button"
-              onClick={loadData}
-              disabled={loading}
-              className="text-[10px] text-[#A0A0AD] hover:text-[#F2F2EE] flex items-center gap-1 font-sans"
+              onClick={() => setNewlyCreatedSecret(null)}
+              className="font-sans text-[10px] text-text-muted hover:text-text-primary cursor-pointer"
             >
-              <RefreshIcon className="w-2.5 h-2.5" />
-              <span>Refresh</span>
+              Dismiss
             </button>
           </div>
-
-          <div className="border border-[#1E1E24] rounded-md bg-[#09090B] divide-y divide-[#1E1E24] max-h-44 overflow-y-auto">
-            {subscriptions.length === 0 ? (
-              <div className="p-3 text-center text-[#646472] text-xs font-sans">
-                No active webhook endpoints registered.
-              </div>
-            ) : (
-              subscriptions.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="p-2.5 flex items-center justify-between gap-2 hover:bg-[#18181E] transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
-                      <span className="font-mono font-medium text-[#F2F2EE] truncate text-[11px]">
-                        {sub.url}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px] text-[#646472] font-mono mt-0.5">
-                      <span>{sub.events.join(", ")}</span>
-                      <span>•</span>
-                      <span>SEC: {sub.secret_preview || "configured"}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(sub.id)}
-                    className="text-[#646472] hover:text-[#F87171] p-1 rounded-sm hover:bg-[#18181E] transition-colors"
-                    title="Delete subscription"
-                  >
-                    <TrashIcon className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))
-            )}
+          <div className="flex items-center gap-1.5">
+            <code className="flex-1 truncate rounded-[3px] border border-border-subtle bg-panel px-2 py-1 font-mono text-[11px] text-text-primary select-all">
+              {newlyCreatedSecret.secret}
+            </code>
+            <button
+              type="button"
+              onClick={handleCopySecret}
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border border-border-subtle bg-elevated px-2 font-sans text-[11px] font-medium text-text-primary hover:border-border-strong cursor-pointer"
+            >
+              {copiedSecret ? (
+                <Check
+                  className="h-3 w-3 text-status-2xx"
+                  strokeWidth={1.75}
+                />
+              ) : (
+                <Copy className="h-3 w-3" strokeWidth={1.75} />
+              )}
+              <span>{copiedSecret ? "Copied" : "Copy"}</span>
+            </button>
           </div>
         </div>
+      )}
 
-        {/* Deliveries & Replay Log */}
-        <div className="space-y-2 pt-2 border-t border-[#1E1E24]">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] uppercase font-sans font-medium tracking-[0.06em] text-[#646472]">
-              RECENT DELIVERIES ({deliveries.length})
-            </span>
-            <span className="text-[10px] text-[#646472] font-sans">
-              Click Inspect to view payload
-            </span>
-          </div>
+      {/* 1. Register Listener Form */}
+      <form onSubmit={handleRegister} className="px-3.5 py-3 space-y-2">
+        <span className="block font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+          Register Webhook Listener
+        </span>
+        <input
+          type="text"
+          required
+          placeholder="http://localhost:9000/webhooks/sepbox"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          className="h-7 w-full rounded-[4px] border border-border-subtle bg-canvas px-2.5 font-mono text-[11px] text-text-primary placeholder:text-text-muted focus:border-border-strong focus:outline-none transition-colors"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <SegmentedControl
+            options={EVENT_OPTIONS}
+            value={selectedEvent}
+            onChange={(val) => setSelectedEvent(String(val))}
+            ariaLabel="Webhook event filter"
+          />
+          <button
+            type="submit"
+            disabled={registering}
+            className="inline-flex h-7 shrink-0 items-center rounded-[4px] border border-[#F2F2EE] bg-[#F2F2EE] px-2.5 font-sans text-[11px] font-semibold text-[#09090B] transition-colors hover:bg-white disabled:opacity-50 cursor-pointer"
+          >
+            {registering ? "Adding..." : "Subscribe"}
+          </button>
+        </div>
+        {formError && (
+          <p className="font-sans text-[11px] text-status-5xx">{formError}</p>
+        )}
+        {actionFeedback && (
+          <p className="font-mono text-[11px] text-status-2xx">
+            {actionFeedback}
+          </p>
+        )}
+      </form>
 
-          <div className="border border-[#1E1E24] rounded-md bg-[#09090B] divide-y divide-[#1E1E24] max-h-56 overflow-y-auto">
-            {deliveries.length === 0 ? (
-              <div className="p-3 text-center text-[#646472] text-xs font-sans">
-                No webhook deliveries recorded yet.
+      {/* 2. Flat Subscriptions List */}
+      <div>
+        <div className="flex items-center justify-between border-b border-border-subtle bg-canvas/50 px-3.5 py-2">
+          <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+            Subscriptions ({subscriptions.length})
+          </span>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={loading}
+            className="inline-flex items-center gap-1 font-sans text-[10px] text-text-secondary hover:text-text-primary cursor-pointer"
+          >
+            <RefreshCw
+              className={cn("h-2.5 w-2.5", loading && "animate-spin")}
+              strokeWidth={1.75}
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div className="divide-y divide-border-subtle">
+          {subscriptions.length === 0 ? (
+            <div className="px-3.5 py-3 text-center font-sans text-[11px] text-text-muted">
+              No webhook endpoints registered.
+            </div>
+          ) : (
+            subscriptions.map((sub) => (
+              <div
+                key={sub.id}
+                className="flex items-center justify-between gap-2 px-3.5 py-2 hover:bg-elevated transition-colors"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-2xx" />
+                    <span className="mono-data truncate text-[11px] text-text-primary">
+                      {sub.url}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-text-muted">
+                    <span className="truncate">{sub.events.join(", ")}</span>
+                    <span>·</span>
+                    <span>{sub.secret_preview || "HMAC-SHA256"}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(sub.id)}
+                  title="Delete subscription"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] text-text-muted hover:bg-canvas hover:text-status-5xx cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
               </div>
-            ) : (
-              deliveries.map((del) => {
-                const isDelivered = del.status === "delivered";
-                const isExpanded = expandedDeliveryId === del.id;
-                return (
-                  <div
-                    key={del.id}
-                    className="p-2 flex flex-col gap-1 hover:bg-[#141418] transition-colors"
-                  >
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* 3. Flat Hairline-Divided Deliveries & Replay List */}
+      <div>
+        <div className="flex items-center justify-between border-b border-border-subtle bg-canvas/50 px-3.5 py-2">
+          <span className="font-sans text-[10px] font-medium uppercase tracking-wider text-text-muted">
+            Deliveries ({deliveries.length})
+          </span>
+          <span className="font-mono text-[10px] text-text-muted">
+            HMAC-SHA256
+          </span>
+        </div>
+
+        <div className="divide-y divide-border-subtle">
+          {deliveries.length === 0 ? (
+            <div className="px-3.5 py-4 text-center font-sans text-[11px] text-text-muted">
+              No webhook deliveries recorded yet.
+            </div>
+          ) : (
+            deliveries.map((del) => {
+              const isDelivered = del.status === "delivered";
+              const isExpanded = expandedDeliveryId === del.id;
+              const isReplaying = replayingId === del.id;
+              const justReplayed = replayedId === del.id;
+              const targetUrl =
+                subUrlById.get(del.subscription_id) || "webhook-target";
+              const statusCode = del.http_status ?? (isDelivered ? 200 : 502);
+
+              return (
+                <div key={del.id}>
+                  <div className="px-3.5 py-2.5 hover:bg-elevated transition-colors space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDeliveryId(isExpanded ? null : del.id)
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+                      >
+                        {isExpanded ? (
+                          <ChevronDown
+                            className="h-3 w-3 shrink-0 text-text-muted"
+                            strokeWidth={1.75}
+                          />
+                        ) : (
+                          <ChevronRight
+                            className="h-3 w-3 shrink-0 text-text-muted"
+                            strokeWidth={1.75}
+                          />
+                        )}
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                            isDelivered ? "bg-[#34D399]" : "bg-[#F87171]"
-                          }`}
-                        />
-                        <span className="text-[#F2F2EE] font-mono font-medium text-[11px] truncate">
+                          className={cn(
+                            "mono-data shrink-0 text-[11px] font-semibold",
+                            getStatusColorClass(statusCode)
+                          )}
+                        >
+                          {del.http_status ?? "ERR"}
+                        </span>
+                        <span className="mono-data truncate text-[11px] font-medium text-text-primary">
                           {del.event_type}
                         </span>
-                        <span className="text-[10px] font-mono text-[#646472] tabular-nums">
-                          {del.http_status ? `HTTP ${del.http_status}` : "FAILED"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleReplay(del.id)}
+                        disabled={isReplaying}
+                        className={cn(
+                          "inline-flex h-6 shrink-0 items-center gap-1 rounded-[3px] border px-2 font-sans text-[10px] font-medium transition-colors cursor-pointer disabled:opacity-50",
+                          justReplayed
+                            ? "border-status-2xx/40 bg-status-2xx/10 text-status-2xx"
+                            : "border-border-subtle bg-canvas text-text-primary hover:border-border-strong hover:bg-panel"
+                        )}
+                      >
+                        {justReplayed ? (
+                          <Check className="h-2.5 w-2.5" strokeWidth={2} />
+                        ) : (
+                          <RotateCw
+                            className={cn(
+                              "h-2.5 w-2.5",
+                              isReplaying && "animate-spin"
+                            )}
+                            strokeWidth={1.75}
+                          />
+                        )}
+                        <span>
+                          {isReplaying
+                            ? "Sending"
+                            : justReplayed
+                            ? "Replayed"
+                            : "Replay"}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pl-4">
+                      <span
+                        className="mono-data truncate text-[10px] text-text-secondary"
+                        title={targetUrl}
+                      >
+                        {targetUrl}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded-[3px] border border-border-subtle bg-canvas px-1 py-px font-mono text-[9px] text-text-secondary"
+                          title="Signed with X-SEPBox-Signature HMAC-SHA256"
+                        >
+                          <ShieldCheck
+                            className="h-2.5 w-2.5 text-status-2xx"
+                            strokeWidth={1.75}
+                          />
+                          <span>HMAC-SHA256</span>
+                        </span>
+                        <span className="mono-data text-[10px] text-text-muted">
+                          {formatTimestampMs(del.created_at)}
                         </span>
                       </div>
+                    </div>
+                  </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedDeliveryId(isExpanded ? null : del.id)
-                          }
-                          className="px-1.5 py-0.5 rounded-[2px] bg-[#18181E] hover:bg-[#202028] text-[#A0A0AD] hover:text-[#F2F2EE] text-[10px] border border-[#292932] font-sans"
-                        >
-                          {isExpanded ? "Hide" : "Inspect"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReplay(del.id)}
-                          disabled={replayingId === del.id}
-                          className="px-1.5 py-0.5 rounded-[2px] bg-[#1C1C22] hover:bg-[#24242C] text-[#F2F2EE] text-[10px] font-sans font-medium border border-[#2E2E38] transition-colors"
-                        >
-                          {replayingId === del.id ? "..." : "Replay"}
-                        </button>
+                  {isExpanded && (
+                    <div className="border-t border-border-subtle bg-[#0B0B0E] px-3.5 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between font-mono text-[10px] text-text-muted">
+                        <span>TX {del.transaction_id.slice(0, 12)}...</span>
+                        <span>Attempts: {del.attempts}</span>
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono text-[#646472] tabular-nums">
-                      <span>TX: {del.transaction_id.slice(0, 8)}...</span>
-                      <span>ATTEMPTS: {del.attempts}</span>
-                      <span>{new Date(del.created_at).toLocaleTimeString()}</span>
-                    </div>
+                      <div>
+                        <span className="block font-sans text-[9px] font-medium uppercase tracking-wider text-text-muted">
+                          X-SEPBox-Signature
+                        </span>
+                        <code className="mt-0.5 block break-all rounded-[3px] border border-border-subtle bg-canvas px-2 py-1 font-mono text-[10px] text-text-secondary select-all">
+                          {del.signature}
+                        </code>
+                      </div>
 
-                    {isExpanded && (
-                      <div className="mt-1.5 p-2 bg-[#111115] border border-[#1E1E24] rounded-sm text-[10px] space-y-1.5">
+                      <div>
+                        <span className="block font-sans text-[9px] font-medium uppercase tracking-wider text-text-muted">
+                          Payload JSON
+                        </span>
+                        <pre className="mt-0.5 max-h-36 overflow-auto rounded-[3px] border border-border-subtle bg-canvas p-2 font-mono text-[10px] leading-relaxed text-text-primary select-text">
+                          <code>{JSON.stringify(del.payload, null, 2)}</code>
+                        </pre>
+                      </div>
+
+                      {del.response_body && (
                         <div>
-                          <span className="text-[#646472] uppercase font-sans text-[9px] block">
-                            SIGNATURE HEADER
+                          <span className="block font-sans text-[9px] font-medium uppercase tracking-wider text-text-muted">
+                            Receiver Response
                           </span>
-                          <span className="text-[#F2F2EE] font-mono break-all select-all">
-                            {del.signature}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[#646472] uppercase font-sans text-[9px] block">
-                            PAYLOAD JSON
-                          </span>
-                          <pre className="bg-[#09090B] p-1.5 rounded-[3px] text-[#F2F2EE] font-mono overflow-x-auto max-h-32">
-                            <code>{JSON.stringify(del.payload, null, 2)}</code>
+                          <pre className="mt-0.5 max-h-16 overflow-auto rounded-[3px] border border-border-subtle bg-canvas p-2 font-mono text-[10px] text-text-secondary">
+                            <code>{del.response_body}</code>
                           </pre>
                         </div>
-                        {del.response_body && (
-                          <div>
-                            <span className="text-[#646472] uppercase font-sans text-[9px] block">
-                              RECEIVER RESPONSE BODY
-                            </span>
-                            <pre className="bg-[#09090B] p-1.5 rounded-[3px] text-[#A0A0AD] font-mono overflow-x-auto max-h-16">
-                              <code>{del.response_body}</code>
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
