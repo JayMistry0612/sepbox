@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-C85228.svg)](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK)
 
+![SEPBox Inspector Workbench](docs/assets/inspector-workbench.png)
+
 **Local Stellar Anchor & Soroban Settlement Sandbox — deterministic SEP-1/10/12/24/38 engine, chaos fault injector, HMAC webhook replay console, and Soroban settlement vault.**
 
 ---
