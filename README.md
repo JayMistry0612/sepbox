@@ -1,13 +1,81 @@
 # SEPBox
 
-[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-C85228.svg)](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK)
 
-**Local-first Stellar SEP Anchor Engine, Chaos Fault Injector, Soroban Settlement Vault, and Live Traffic Workbench.**
+**Local Stellar Anchor & Soroban Settlement Sandbox — deterministic SEP-1/10/12/24/38 engine, chaos fault injector, HMAC webhook replay console, and Soroban settlement vault.**
 
-Wallet and fintech teams building on Stellar typically struggle to test `SEP-1`, `SEP-10`, `SEP-12`, `SEP-24`, and `SEP-38` integrations against unreliable public test anchors—especially edge cases like `503` outages, latency spikes, truncated JSON responses, expired quotes, or failed webhook deliveries. **SEPBox** gives you a deterministic, Dockerized anchor stack on `localhost` with real Ed25519 cryptography, PostgreSQL persistence, a Soroban settlement vault contract, and a real-time inspection UI.
+---
 
-![SEPBox Live Traffic & Chaos Workbench](docs/assets/workbench.png)
-*SEPBox 3-pane Workbench: live SEP-1/10/12/24/38 traffic stream, Chaos fault injection (`503` + latency), and real-time request/cURL inspection.*
+## Why SEPBox Exists
+
+- **Deterministic SEP Protocol Stack:** Test `SEP-1` discovery, `SEP-10` Ed25519 challenge auth, `SEP-12` KYC, `SEP-24` interactive deposits/withdrawals, and `SEP-38` fixed-precision `Decimal` quotes locally against PostgreSQL `SELECT ... FOR UPDATE` state machines instead of flaky public test anchors.
+- **Reproducible Chaos Fault Injection:** Inject route-scoped latency spikes (`0–5000ms`), HTTP outages (`429`, `500`, `502`, `503`, `504`), or truncated JSON payloads on any `/sep*` or `/auth` prefix while keeping `/health`, `/ready`, and `/admin/*` isolated.
+- **HMAC-SHA256 Webhook Replay:** Capture signed `sep24.transaction.updated` deliveries (`X-SEPBox-Signature: t=...,v1=<hmac_sha256>`), inspect receiver responses, and replay deliveries in one click.
+- **Verified Soroban Vault Settlement:** Pair off-chain anchor state transitions with `anchor_vault`, an on-chain Soroban smart contract enforcing `tx_id` idempotency, SAC token custody, operator rotation, and an emergency pause circuit breaker.
+
+---
+
+## Live Stellar Testnet Deployment
+
+The Soroban `anchor_vault` settlement contract is deployed, initialized, funded, and settlement-verified on **Stellar Testnet**:
+
+| Resource | Value |
+| :--- | :--- |
+| **Contract ID** | [`CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK`](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
+| **Stellar Lab Inspector** | [Inspect Contract on Stellar Lab](https://lab.stellar.org/r/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
+| **WASM Hash** | `49332ee2d3a1b08b88c70b0217be80f0fd2a53b467cdb340e0dd0bc7632971d2` |
+| **SAC Liquidity Asset** | Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) |
+| **Verified On-Chain Calls** | [`deploy`](https://stellar.expert/explorer/testnet/tx/8e470eb6170b500409d628370122034f100ab948bc7656f32d82da1c2e0e4eff) · [`initialize`](https://stellar.expert/explorer/testnet/tx/d9e98887a3d723cdb5f182cf486268127a37789a7dc0ecee286e7d879b191c98) · [`fund_vault` (50 XLM)](https://stellar.expert/explorer/testnet/tx/5579ff9e122f45115fa2d260946252aa7d3a0012803b0664e78788455b0cbbd9) · `settle_deposit` (10 XLM + `tx_id` idempotency verified) |
+
+---
+
+## Quickstart
+
+### Option A — 30-Second UI Preview (No Docker)
+
+Explore the Inspector Workbench immediately in **Browser Sandbox Mode** (Node.js `24+`):
+
+```bash
+cd inspector
+npm install
+npm run dev
+```
+
+Open **`http://localhost:3000`**. When `http://localhost:8000` is unreachable, the workbench automatically enters Browser Sandbox Mode with seeded SEP lifecycle traffic, an injected `503` fault example, interactive Chaos fault controls, Endpoint Probe simulation, and HMAC-SHA256 Webhook replay.
+
+### Option B — Full Stack (Docker Compose)
+
+Boot PostgreSQL 16, the FastAPI anchor engine, and the Next.js Inspector Workbench together:
+
+```bash
+git clone https://github.com/sepbox-dev/sepbox.git
+cd sepbox
+cp .env.example .env
+docker compose up --build
+```
+
+- PostgreSQL 16 starts with readiness checks, Alembic applies migrations (`0001`–`0003`) on startup, and the engine exposes `GET /ready` (database readiness check) and `GET /admin/info` (service metadata, supported SEPs, and Soroban `anchor_vault` contract ID).
+- **Anchor Engine API:** `http://localhost:8000` (OpenAPI docs at `http://localhost:8000/docs`)
+- **Inspector Workbench:** `http://localhost:3000` (switches from `SANDBOX` to `LIVE ENGINE` automatically)
+
+Run the end-to-end cryptographic demo flow (`SEP-1` -> `SEP-10` -> `SEP-12` -> `SEP-38` -> `SEP-24`) inside the running engine container:
+
+```bash
+docker compose cp scripts/demo_flow.py engine:/tmp/demo_flow.py
+
+# Standard human-readable run:
+docker compose exec engine python /tmp/demo_flow.py
+
+# Structured JSON output for CI smoke tests:
+docker compose exec engine python /tmp/demo_flow.py --json
+
+# Deposit-only lifecycle (skips withdrawal):
+docker compose exec engine python /tmp/demo_flow.py --skip-withdraw
+```
+
+#### Testing with Stellar Demo Wallet
+
+Point a local [Stellar Demo Wallet](https://github.com/stellar/stellar-demo-wallet) instance (e.g. `http://localhost:3001`) at `http://localhost:8000/.well-known/stellar.toml`. SEPBox's `CORSMiddleware` allows `http://localhost:3000`, `http://127.0.0.1:3000`, `http://localhost:3001`, and `https://demo-wallet.stellar.org` by default (configurable via `SEPBOX_CORS_ORIGINS`), and exposes `X-Request-ID` and `X-SEPBox-Chaos-Injected`.
 
 ---
 
@@ -32,69 +100,15 @@ flowchart LR
 | `inspector/` | Next.js 16, React 19, TypeScript, Tailwind CSS v4 | 3-pane master-detail developer workbench for live traffic inspection, cURL export, chaos fault control, and webhook delivery replay. |
 | `scripts/` | Python (`httpx`, `stellar-sdk`) | End-to-end cryptographic protocol runner (`demo_flow.py`) exercising the full anchor lifecycle against a running engine. |
 
----
+### Inspector Workbench Highlights
 
-## Live Stellar Testnet Deployment
+Built on a high-density dark workbench system ([`inspector/DESIGN.md`](inspector/DESIGN.md)) using Radix UI primitives, `Geist`, and `JetBrains Mono` (`tabular-nums`):
 
-The Soroban `anchor_vault` settlement contract is deployed, initialized, funded, and settlement-verified on **Stellar Testnet**:
+- **44px Telemetry Header:** Live vs. Sandbox status badge, inline `REQ` / `5XX` / `CHAOS` telemetry, clickable Soroban Testnet Vault pill (sourced from `GET /admin/info` with Stellar Expert link), `Probe` modal, and `?` shortcuts dialog.
+- **3-Pane Master-Detail Layout:** Flush `40px` sub-headers across the left `Chaos | Webhooks` control bay, center `32px` Vercel-Logs-style traffic stream, and right `Overview | Headers | Body | cURL` inspector (with Radix `RequestDrawer` on narrower viewports).
+- **Keyboard-First Navigation:** `j` / `k` to step through requests, `/` to focus search, `c` to copy cURL, `r` to refresh, `P` to pause/resume polling, `Esc` to clear selection, and `?` for shortcuts.
 
-| Resource | Value |
-| :--- | :--- |
-| **Contract ID** | [`CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK`](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
-| **Stellar Lab Inspector** | [Inspect Contract on Stellar Lab](https://lab.stellar.org/r/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) |
-| **WASM Hash** | `49332ee2d3a1b08b88c70b0217be80f0fd2a53b467cdb340e0dd0bc7632971d2` |
-| **SAC Liquidity Asset** | Native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) |
-| **Verified On-Chain Calls** | [`deploy`](https://stellar.expert/explorer/testnet/tx/8e470eb6170b500409d628370122034f100ab948bc7656f32d82da1c2e0e4eff) · [`initialize`](https://stellar.expert/explorer/testnet/tx/d9e98887a3d723cdb5f182cf486268127a37789a7dc0ecee286e7d879b191c98) · [`fund_vault` (50 XLM)](https://stellar.expert/explorer/testnet/tx/5579ff9e122f45115fa2d260946252aa7d3a0012803b0664e78788455b0cbbd9) · `settle_deposit` (10 XLM + `tx_id` idempotency verified) |
-
----
-
-## Quickstart (Under 2 Minutes)
-
-### Prerequisites
-- Docker Desktop (with Docker Compose v2)
-
-### 1. Boot the Full Stack
-
-```bash
-git clone https://github.com/sepbox-dev/sepbox.git
-cd sepbox
-docker compose up --build -d
-```
-
-PostgreSQL 16 boots with healthchecks, Alembic applies migrations (`0001` through `0003`) automatically on engine startup, and both services come online:
-
-- **Anchor Engine API:** `http://localhost:8000` (OpenAPI docs at `http://localhost:8000/docs`)
-- **Inspector Workbench:** `http://localhost:3000`
-
-### 2. Run the End-to-End Live Demo Flow
-
-Execute a real cryptographic flow (`SEP-1` discovery -> `SEP-10` Ed25519 challenge signing -> `SEP-12` KYC verification -> `SEP-38` NGN->USDC firm quote -> `SEP-24` deposit & withdrawal state transitions) directly inside the engine container with zero local Python setup:
-
-```bash
-docker compose cp scripts/demo_flow.py engine:/tmp/demo_flow.py
-
-# Standard human-readable run:
-docker compose exec engine python /tmp/demo_flow.py
-
-# Structured JSON output for CI smoke tests:
-docker compose exec engine python /tmp/demo_flow.py --json
-
-# Deposit-only lifecycle (skips withdrawal):
-docker compose exec engine python /tmp/demo_flow.py --skip-withdraw
-```
-
-Open **`http://localhost:3000`** to inspect every captured request, arm chaos fault rules (`503` outages, artificial latency, truncated JSON), or replay signed webhooks.
-
-### Testing with Stellar Demo Wallet
-
-You can test SEPBox directly with the [Stellar Demo Wallet](https://github.com/stellar/stellar-demo-wallet) by running a local Demo Wallet instance (e.g. on `http://localhost:3001` or `http://localhost:3000`) and pointing its anchor home domain / discovery URL to `http://localhost:8000` (`http://localhost:8000/.well-known/stellar.toml`).
-
-- SEPBox's `CORSMiddleware` defaults to allowing `http://localhost:3000`, `http://127.0.0.1:3000`, `http://localhost:3001`, and `https://demo-wallet.stellar.org` (override via `SEPBOX_CORS_ORIGINS`), while exposing `X-Request-ID` and allowing `Authorization` / `Content-Type` headers.
-- **Mixed-content note:** Modern browsers may block HTTP requests to `http://localhost:8000` from the hosted HTTPS `https://demo-wallet.stellar.org` page. Use a locally running HTTP Demo Wallet instance (or terminate HTTPS in front of `localhost:8000`) for browser-based end-to-end runs.
-
----
-
-## Protocol & Control Plane Matrix
+### Protocol & Control Plane Matrix
 
 | Surface | Endpoints | Highlights |
 | :--- | :--- | :--- |
@@ -103,15 +117,13 @@ You can test SEPBox directly with the [Stellar Demo Wallet](https://github.com/s
 | **SEP-12 KYC** | `GET / PUT /sep12/customer`, `DELETE /sep12/customer/{account}` | JWT-scoped customer profiles persisted in PostgreSQL (`NEEDS_INFO` -> `ACCEPTED`) with cross-account isolation. |
 | **SEP-38 FX Quotes** | `GET /sep38/info`, `/prices`, `/price`, `POST / GET /sep38/quote` | Fixed-precision `Decimal` math (7 Stellar decimal places, zero float drift) across `USD`, `NGN`, `USDC`, and `XLM` with expiring firm quotes. |
 | **SEP-24 Interactive** | `GET /sep24/info`, `POST /sep24/transactions/{deposit,withdraw}/interactive`, `GET /transaction(s)`, `POST /transactions/{id}/advance` | Deterministic deposit and withdrawal state machines protected by PostgreSQL `SELECT ... FOR UPDATE` row locking and linked `SEP-38` quotes. |
-| **Chaos Engine** | `GET / PUT /admin/chaos`, `POST /admin/chaos/reset` | Inject configurable latency (`0-10000ms`), HTTP status failures (`429/500/502/503/504`), or truncated JSON on any route prefix while keeping `/health` and `/admin/*` protected. |
+| **Chaos Engine** | `GET / PUT /admin/chaos`, `POST /admin/chaos/reset` | Inject configurable latency, HTTP status failures (`429`/`500`/`502`/`503`/`504`), or truncated JSON on any route prefix while keeping `/health`, `/ready`, and `/admin/*` protected. |
 | **Signed Webhooks** | `GET / POST / DELETE /admin/webhooks`, `GET /deliveries`, `POST /deliveries/{id}/replay` | Dispatches `sep24.transaction.updated` events signed with timestamped `X-SEPBox-Signature: t=...,v1=<hmac_sha256>`, persisted to PostgreSQL with one-click replay. |
-| **Traffic Inspector** | `GET / DELETE /admin/traffic`, `GET /admin/overview` | Thread-safe 200-request ring buffer capturing latency, status, content-type, and chaos flags while excluding internal `/admin/*` polling and `OPTIONS` preflights. |
+| **Telemetry & Health** | `GET /health`, `GET /ready`, `GET /admin/info`, `GET / DELETE /admin/traffic`, `GET /admin/overview` | Readiness probe, Soroban vault/SEP metadata, 200-request traffic ring buffer, and aggregate anchor counters. |
 
----
+### Soroban `anchor_vault` Smart Contract
 
-## Soroban `anchor_vault` Smart Contract
-
-Located in `contracts/anchor_vault/src/lib.rs`, the vault contract models on-chain anchor liquidity and settlement on Soroban:
+Located in `contracts/anchor_vault/src/lib.rs`:
 
 - **`initialize(admin, operator, token)`** — One-time vault setup binding admin, hot settlement operator, and a Stellar Asset Contract (SAC) token.
 - **`fund_vault(from, amount)`** — Transfers SAC liquidity into the vault via `soroban_sdk::token::Client`.
@@ -119,39 +131,26 @@ Located in `contracts/anchor_vault/src/lib.rs`, the vault contract models on-cha
 - **`record_withdrawal(tx_id, sender, amount, fee)`** — User-authorized on-chain token intake recorded against the SEP-24 correlation ID.
 - **`set_paused(paused)` / `set_operator(new_operator)`** — Admin circuit breaker and operator key rotation without redeploying the vault.
 
-### Building & Testing the Contract
+---
 
-Requires Rust stable (`wasm32v1-none` target) and `stellar-cli` (`v25.2.0+`):
+## Testing & Contributing
+
+Every push and pull request runs three parallel CI jobs defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
+# 1. Python Anchor Engine (inside Docker or local Postgres with alembic upgrade head)
+docker compose exec engine pytest -v
+
+# 2. Soroban Smart Contract (Rust stable + wasm32v1-none + stellar-cli)
 cd contracts
 cargo test --verbose
 stellar contract build
+
+# 3. Next.js Inspector Workbench
+cd inspector
+npm run typecheck && npm run build
 ```
 
----
-
-## Verification & Automated Tests
-
-Every push and pull request runs three parallel GitHub Actions jobs in `.github/workflows/ci.yml`:
-
-1. **`engine-tests`** — Spins up PostgreSQL 16, runs `alembic upgrade head`, and executes **39 pytest integration tests**:
-   ```bash
-   docker compose exec engine pytest -v
-   ```
-2. **`contract-tests`** — Executes **7 Soroban unit tests** (`cargo test`) and compiles the release WASM artifact (`stellar contract build`).
-3. **`inspector-build`** — Runs a full Next.js production build (`npm run build`) and strict TypeScript check (`npm run typecheck`).
-
----
-
-## Configuration
-
-Default local development variables live in `.env.example`. Copy to `.env` to override defaults such as `ANCHOR_SIGNING_SEED` (leave blank to auto-generate an ephemeral testnet Ed25519 keypair on boot) or `JWT_SECRET`.
-
----
-
-## Contributing & Security
-
-- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, commit conventions, and pull request guidelines.
+- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, commit conventions, and PR guidelines.
 - Review [`inspector/DESIGN.md`](inspector/DESIGN.md) before modifying the Next.js workbench UI.
 - Report security issues following [`SECURITY.md`](SECURITY.md).
