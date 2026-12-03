@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import time
 import httpx
 import pytest
@@ -145,3 +147,146 @@ def test_webhook_delete_subscription():
 
     missing_res = client.delete(f"/admin/webhooks/{sub['id']}")
     assert missing_res.status_code == 404
+
+
+def test_hmac_signature_matches_canonical_sha256_and_handles_edge_cases():
+    secret = "whsec_deterministic_shared_secret_99"
+    raw = b'{"event":"sep24.transaction.updated","transaction":{"id":"tx-42"}}'
+    ts = 1733142840
+
+    sig_header = webhooks.sign_webhook_payload(secret, ts, raw)
+    expected_digest = hmac.new(
+        secret.encode("utf-8"),
+        f"{ts}.".encode("utf-8") + raw,
+        hashlib.sha256,
+    ).hexdigest()
+    assert sig_header == f"t={ts},v1={expected_digest}"
+
+    # Deterministic tolerance boundary checks
+    assert webhooks.verify_webhook_signature(secret, raw, sig_header, tolerance_seconds=300, now=ts + 300) is True
+    assert webhooks.verify_webhook_signature(secret, raw, sig_header, tolerance_seconds=300, now=ts + 301) is False
+
+    # Malformed headers, blank secret, non-ASCII digits, and tampered payloads fail closed
+    assert webhooks.verify_webhook_signature("", raw, sig_header, now=ts) is False
+    assert webhooks.verify_webhook_signature(secret, raw, "", now=ts) is False
+    assert webhooks.verify_webhook_signature(secret, raw, f"t={ts}", now=ts) is False
+    assert webhooks.verify_webhook_signature(secret, raw, f"t=١٢٣,v1={expected_digest}", now=123) is False
+    assert webhooks.verify_webhook_signature(secret, b'{"event":"tampered"}', sig_header, now=ts) is False
+
+
+def test_webhook_rejects_blank_secret():
+    res = client.post(
+        "/admin/webhooks",
+        json={
+            "url": "https://wallet.example.test/hooks/blank",
+            "secret": "                ",
+        },
+    )
+    assert res.status_code == 400
+    assert "error" in res.json()
+
+
+def test_webhook_replay_resigns_exact_payload_and_returns_404_when_missing(
+    monkeypatch, cleanup_subscriptions
+):
+    captured: list[tuple[dict[str, str], bytes]] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        captured.append((dict(request.headers), request.content))
+        return httpx.Response(202, text="queued")
+
+    monkeypatch.setattr(
+        webhooks,
+        "get_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(mock_handler)),
+    )
+
+    shared_secret = "whsec_shared_replay_secret_123456"
+    sub = client.post(
+        "/admin/webhooks",
+        json={
+            "url": "https://wallet.example.test/hooks/replay",
+            "secret": shared_secret,
+            "events": ["*"],
+        },
+    ).json()
+    cleanup_subscriptions.append(sub["id"])
+
+    headers = _get_sep10_auth_headers()
+    tx_id = client.post(
+        "/sep24/transactions/deposit/interactive",
+        json={"asset_code": "USDC", "amount": "75"},
+        headers=headers,
+    ).json()["id"]
+    client.post(f"/sep24/transactions/{tx_id}/advance", headers=headers)
+
+    deliveries = client.get(
+        "/admin/webhooks/deliveries", params={"transaction_id": tx_id}
+    ).json()["deliveries"]
+    assert len(deliveries) == 1
+    delivery_id = deliveries[0]["id"]
+    initial_payload = deliveries[0]["payload"]
+
+    replayed = client.post(f"/admin/webhooks/deliveries/{delivery_id}/replay")
+    assert replayed.status_code == 200
+    replayed_data = replayed.json()
+    assert replayed_data["attempts"] == 2
+    assert replayed_data["http_status"] == 202
+    assert replayed_data["status"] == "delivered"
+    assert replayed_data["payload"] == initial_payload
+
+    assert len(captured) == 2
+    assert captured[0][1] == captured[1][1]
+    replay_headers, replay_body = captured[1]
+    assert webhooks.verify_webhook_signature(
+        shared_secret, replay_body, replay_headers["x-sepbox-signature"]
+    ) is True
+
+    missing = client.post("/admin/webhooks/deliveries/does-not-exist/replay")
+    assert missing.status_code == 404
+
+
+def test_webhook_dispatch_skips_disabled_and_non_matching_subscriptions(
+    monkeypatch, cleanup_subscriptions
+):
+    captured: list[str] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        captured.append(str(request.url))
+        return httpx.Response(200, text="ok")
+
+    monkeypatch.setattr(
+        webhooks,
+        "get_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(mock_handler)),
+    )
+
+    disabled_sub = client.post(
+        "/admin/webhooks",
+        json={
+            "url": "https://wallet.example.test/hooks/disabled",
+            "events": ["*"],
+            "enabled": False,
+        },
+    ).json()
+    cleanup_subscriptions.append(disabled_sub["id"])
+
+    other_event_sub = client.post(
+        "/admin/webhooks",
+        json={
+            "url": "https://wallet.example.test/hooks/other-event",
+            "events": ["sep38.quote.expired"],
+            "enabled": True,
+        },
+    ).json()
+    cleanup_subscriptions.append(other_event_sub["id"])
+
+    headers = _get_sep10_auth_headers()
+    tx_id = client.post(
+        "/sep24/transactions/deposit/interactive",
+        json={"asset_code": "USDC", "amount": "25"},
+        headers=headers,
+    ).json()["id"]
+    client.post(f"/sep24/transactions/{tx_id}/advance", headers=headers)
+
+    assert captured == []

@@ -144,3 +144,55 @@ def test_admin_info_bypasses_chaos_503_fault_injection():
     assert info_res.status_code == 200
     assert info_res.json()["service"] == "sepbox-engine"
     assert "x-sepbox-chaos-injected" not in info_res.headers
+
+
+def test_admin_info_handles_unset_and_whitespace_optional_env_vars(monkeypatch):
+    for key in (
+        "SOROBAN_CONTRACT_ID",
+        "SEPBOX_CORS_ORIGINS",
+        "STELLAR_NETWORK_PASSPHRASE",
+        "ANCHOR_SIGNING_SEED",
+        "ANCHOR_HOME_DOMAIN",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    get_settings.cache_clear()
+
+    res = client.get("/admin/info")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["network_passphrase"] == "Test SDF Network ; September 2015"
+    assert data["soroban_vault"] == {
+        "network": "testnet",
+        "contract_id": DEFAULT_SOROBAN_CONTRACT_ID,
+    }
+    assert "http://localhost:3000" in data["cors_origins"]
+
+    # Whitespace-only env vars fall back to safe defaults
+    monkeypatch.setenv("SOROBAN_CONTRACT_ID", "   ")
+    monkeypatch.setenv("STELLAR_NETWORK_PASSPHRASE", "   ")
+    get_settings.cache_clear()
+
+    ws_res = client.get("/admin/info")
+    assert ws_res.status_code == 200
+    ws_data = ws_res.json()
+    assert ws_data["network_passphrase"] == "Test SDF Network ; September 2015"
+    assert ws_data["soroban_vault"]["contract_id"] == DEFAULT_SOROBAN_CONTRACT_ID
+
+
+@pytest.mark.parametrize(
+    ("passphrase", "expected_network"),
+    [
+        ("Test SDF Network ; September 2015", "testnet"),
+        ("Test SDF Future Network ; October 2022", "futurenet"),
+        ("Public Global Stellar Network ; September 2015", "mainnet"),
+    ],
+)
+def test_admin_info_infers_soroban_vault_network(monkeypatch, passphrase, expected_network):
+    monkeypatch.setenv("STELLAR_NETWORK_PASSPHRASE", passphrase)
+    get_settings.cache_clear()
+
+    res = client.get("/admin/info")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["network_passphrase"] == passphrase
+    assert data["soroban_vault"]["network"] == expected_network

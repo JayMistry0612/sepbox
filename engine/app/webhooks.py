@@ -33,7 +33,11 @@ def verify_webhook_signature(
     raw_body: bytes,
     signature_header: str,
     tolerance_seconds: int = 300,
+    now: int | None = None,
 ) -> bool:
+    if not secret or not signature_header or tolerance_seconds < 0:
+        return False
+
     parts: dict[str, str] = {}
     for segment in signature_header.split(","):
         if "=" not in segment:
@@ -43,11 +47,12 @@ def verify_webhook_signature(
 
     ts_raw = parts.get("t")
     provided_sig = parts.get("v1")
-    if not ts_raw or not provided_sig or not ts_raw.isdigit():
+    if not ts_raw or not provided_sig or not ts_raw.isascii() or not ts_raw.isdigit():
         return False
 
     timestamp = int(ts_raw)
-    if abs(int(time.time()) - timestamp) > tolerance_seconds:
+    current_ts = int(time.time()) if now is None else now
+    if abs(current_ts - timestamp) > tolerance_seconds:
         return False
 
     expected = sign_webhook_payload(secret, timestamp, raw_body).split("v1=", 1)[1]
@@ -129,13 +134,19 @@ def dispatch_transaction_webhook(
     return deliveries
 
 
+def _format_utc(dt) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _serialize_subscription(sub: WebhookSubscription, include_secret: bool = False) -> dict[str, object]:
     data: dict[str, object] = {
         "id": sub.id,
         "url": sub.url,
         "events": [e.strip() for e in sub.events.split(",") if e.strip()],
         "enabled": sub.enabled,
-        "created_at": sub.created_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_at": _format_utc(sub.created_at),
     }
     if include_secret:
         data["secret"] = sub.secret
@@ -156,7 +167,7 @@ def _serialize_delivery(delivery: WebhookDelivery) -> dict[str, object]:
         "response_body": delivery.response_body,
         "attempts": delivery.attempts,
         "payload": json.loads(delivery.payload_json),
-        "created_at": delivery.created_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_at": _format_utc(delivery.created_at),
     }
 
 
@@ -176,13 +187,22 @@ def create_subscription(
     if not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse(status_code=400, content={"error": "Webhook URL must start with http:// or https://"})
 
+    cleaned_secret: str | None = None
+    if body.secret is not None:
+        cleaned_secret = body.secret.strip()
+        if len(cleaned_secret) < 16:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "Webhook secret must be at least 16 non-whitespace characters"},
+            )
+
     cleaned_events = [e.strip() for e in body.events if e.strip()]
     if not cleaned_events:
         return JSONResponse(status_code=400, content={"error": "At least one event type is required"})
 
     sub = WebhookSubscription(
         url=url,
-        secret=body.secret or f"whsec_{secrets.token_hex(24)}",
+        secret=cleaned_secret or f"whsec_{secrets.token_hex(24)}",
         events=",".join(cleaned_events),
         enabled=body.enabled,
     )

@@ -19,6 +19,15 @@ from app.sep38 import router as sep38_router
 from app.tracing import RequestTracingMiddleware
 from app.webhooks import router as webhooks_router
 
+def _infer_stellar_network(passphrase: str) -> str:
+    lowered = passphrase.lower()
+    if "public global" in lowered:
+        return "mainnet"
+    if "future network" in lowered:
+        return "futurenet"
+    return "testnet"
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
@@ -124,7 +133,7 @@ def create_app() -> FastAPI:
             "network_passphrase": current_settings.stellar_network_passphrase,
             "supported_seps": ["SEP-1", "SEP-10", "SEP-12", "SEP-24", "SEP-38"],
             "soroban_vault": {
-                "network": "testnet",
+                "network": _infer_stellar_network(current_settings.stellar_network_passphrase),
                 "contract_id": current_settings.soroban_contract_id,
             },
             "cors_origins": current_settings.cors_origins,

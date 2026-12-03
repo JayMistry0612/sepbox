@@ -92,3 +92,51 @@ def test_ready_bypasses_chaos_503_fault_injection():
     assert ready_res.json()["status"] == "ready"
     assert "x-sepbox-chaos-injected" not in ready_res.headers
 
+
+def test_ready_returns_503_on_unexpected_select_result():
+    class OddResult:
+        def scalar(self):
+            return 0
+
+    class OddSession:
+        def execute(self, *_args, **_kwargs):
+            return OddResult()
+
+    def override_get_db():
+        yield OddSession()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        response = client.get("/ready")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert response.json()["status"] == "not_ready"
+    assert response.json()["checks"]["database"]["detail"] == "database_unreachable"
+
+
+def test_ready_and_health_bypass_corrupt_json_and_latency_chaos():
+    put_res = client.put(
+        "/admin/chaos",
+        json={
+            "enabled": True,
+            "target_prefix": "/",
+            "latency_ms": 500,
+            "error_rate": 1.0,
+            "error_status": 503,
+            "corrupt_json": True,
+        },
+    )
+    assert put_res.status_code == 200
+
+    ready_res = client.get("/ready")
+    assert ready_res.status_code == 200
+    assert ready_res.json()["status"] == "ready"
+    assert "x-sepbox-chaos-injected" not in ready_res.headers
+
+    health_res = client.get("/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"
+    assert "x-sepbox-chaos-injected" not in health_res.headers
+

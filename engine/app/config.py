@@ -41,6 +41,14 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    @field_validator("stellar_network_passphrase", mode="before")
+    @classmethod
+    def _default_network_passphrase(cls, value: object) -> str:
+        if value is None:
+            return "Test SDF Network ; September 2015"
+        cleaned = str(value).strip()
+        return cleaned or "Test SDF Network ; September 2015"
+
     @field_validator("soroban_contract_id", mode="before")
     @classmethod
     def _default_soroban_contract_id(cls, value: object) -> str:

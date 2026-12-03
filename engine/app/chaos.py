@@ -1,15 +1,33 @@
 import asyncio
+import posixpath
 import random
+import re
 import threading
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(prefix="/admin/chaos", tags=["Chaos"])
 
-PROTECTED_PREFIXES = ("/health", "/ready", "/admin/", "/docs", "/openapi.json")
+PROTECTED_PREFIXES = ("/health", "/ready", "/admin/", "/docs", "/openapi.json", "/redoc")
+_LEADING_SLASHES_RE = re.compile(r"^/+")
+
+
+def _normalize_path(raw_path: str) -> str:
+    if not raw_path:
+        return "/"
+    collapsed = _LEADING_SLASHES_RE.sub("/", raw_path)
+    normalized = posixpath.normpath(collapsed)
+    return _LEADING_SLASHES_RE.sub("/", normalized)
+
+
+def _is_protected_path(raw_path: str) -> bool:
+    norm_path = _normalize_path(raw_path)
+    if norm_path == "/admin":
+        return True
+    return any(norm_path.startswith(prefix) for prefix in PROTECTED_PREFIXES)
 
 
 @dataclass
@@ -38,6 +56,22 @@ class ChaosConfigUpdate(BaseModel):
     error_status: int = Field(default=503, ge=400, le=599)
     error_message: str = Field(default="Injected SEPBox chaos fault", min_length=1, max_length=255)
     corrupt_json: bool = False
+
+    @field_validator("target_prefix")
+    @classmethod
+    def _validate_target_prefix(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("target_prefix must not be blank")
+        return cleaned if cleaned.startswith("/") else f"/{cleaned}"
+
+    @field_validator("error_message")
+    @classmethod
+    def _validate_error_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("error_message must not be blank")
+        return cleaned
 
 
 def _snapshot() -> dict[str, object]:
@@ -93,12 +127,13 @@ def reset_chaos_config():
 
 
 async def chaos_middleware(request: Request, call_next):
-    path = request.url.path
-    if request.method == "OPTIONS" or any(path.startswith(prefix) for prefix in PROTECTED_PREFIXES):
+    raw_path = request.url.path
+    if request.method == "OPTIONS" or _is_protected_path(raw_path):
         return await call_next(request)
 
+    norm_path = _normalize_path(raw_path)
     with _lock:
-        if not _state.enabled or not path.startswith(_state.target_prefix):
+        if not _state.enabled or not norm_path.startswith(_state.target_prefix):
             return await call_next(request)
         _state.total_inspected += 1
         latency_ms = _state.latency_ms

@@ -1,6 +1,7 @@
 import time
 import pytest
 from fastapi.testclient import TestClient
+from app import chaos
 from app.main import app
 
 client = TestClient(app)
@@ -95,3 +96,93 @@ def test_chaos_reset_restores_normal_traffic():
     assert reset.json()["enabled"] is False
     assert reset.json()["stats"]["injected_errors"] == 0
     assert client.get("/sep24/info").status_code == 200
+
+
+def test_chaos_injects_429_and_protects_admin_and_ready_routes():
+    put_res = client.put(
+        "/admin/chaos",
+        json={
+            "enabled": True,
+            "target_prefix": "/sep24",
+            "error_rate": 1.0,
+            "error_status": 429,
+            "error_message": "Rate limit simulated",
+        },
+    )
+    assert put_res.status_code == 200
+
+    faulted = client.get("/sep24/info")
+    assert faulted.status_code == 429
+    assert faulted.headers.get("x-sepbox-chaos-injected") == "true"
+    assert faulted.json() == {
+        "error": "Rate limit simulated",
+        "chaos_injected": True,
+    }
+
+    for safe_path in (
+        "/ready",
+        "/health",
+        "/admin/info",
+        "/admin/overview",
+        "/admin/traffic",
+        "/admin/chaos",
+        "/sep38/info",
+    ):
+        res = client.get(safe_path)
+        assert res.status_code == 200, f"Expected 200 on {safe_path}, got {res.status_code}"
+        assert "x-sepbox-chaos-injected" not in res.headers
+
+
+def test_chaos_broad_slash_and_normalized_paths_cannot_break_control_plane():
+    client.put(
+        "/admin/chaos",
+        json={
+            "enabled": True,
+            "target_prefix": "/",
+            "error_rate": 1.0,
+            "error_status": 503,
+            "corrupt_json": True,
+        },
+    )
+
+    # SEP endpoints are corrupted
+    faulted = client.get("/sep24/info")
+    assert faulted.status_code == 200
+    assert faulted.headers.get("x-sepbox-chaos-injected") == "true"
+    assert faulted.text == '{"sepbox_chaos": "truncated_json'
+
+    # Protected endpoints never get chaos-injected even with target_prefix="/"
+    for protected in ("/ready", "/health", "/admin/info", "/admin/chaos", "/admin/traffic", "/admin/overview"):
+        res = client.get(protected)
+        assert res.status_code == 200
+        assert "x-sepbox-chaos-injected" not in res.headers
+
+    # Path-normalization unit checks prevent double-slash or traversal bypasses
+    assert chaos._is_protected_path("//ready") is True
+    assert chaos._is_protected_path("/sep24/../ready") is True
+    assert chaos._is_protected_path("/admin") is True
+    assert chaos._is_protected_path("//admin/info") is True
+    assert chaos._is_protected_path("/redoc") is True
+    assert chaos._is_protected_path("/sep24/info") is False
+
+
+def test_chaos_normalizes_target_prefix_and_rejects_blank_fields():
+    normalized = client.put(
+        "/admin/chaos",
+        json={"enabled": True, "target_prefix": " sep24 ", "error_rate": 1.0, "error_status": 503},
+    )
+    assert normalized.status_code == 200
+    assert normalized.json()["target_prefix"] == "/sep24"
+    assert client.get("/sep24/info").status_code == 503
+
+    blank_prefix = client.put(
+        "/admin/chaos",
+        json={"enabled": True, "target_prefix": "   "},
+    )
+    assert blank_prefix.status_code == 422
+
+    blank_msg = client.put(
+        "/admin/chaos",
+        json={"enabled": True, "target_prefix": "/sep24", "error_message": "   "},
+    )
+    assert blank_msg.status_code == 422
