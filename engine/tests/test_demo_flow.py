@@ -10,10 +10,18 @@ import httpx
 import pytest
 from stellar_sdk import Account, Keypair, TransactionBuilder
 
-# Add scripts directory to path to import demo_flow
-scripts_dir = str(Path(__file__).resolve().parent.parent.parent / "scripts")
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
+# Add scripts directory to path to import demo_flow (host repo or Docker /scripts mount)
+_TEST_FILE = Path(__file__).resolve()
+for _candidate in (
+    _TEST_FILE.parent.parent.parent / "scripts",
+    _TEST_FILE.parent.parent / "scripts",
+    Path("/scripts"),
+):
+    if (_candidate / "demo_flow.py").is_file():
+        _candidate_str = str(_candidate)
+        if _candidate_str not in sys.path:
+            sys.path.insert(0, _candidate_str)
+        break
 
 import demo_flow
 

@@ -11,12 +11,15 @@ Closes #
 - [ ] `inspector/` (Next.js / TypeScript)
 - [ ] `scripts/` or `docs/`
 
-## Verification
+## Checklist
 
-- [ ] `docker compose exec engine pytest -v` passes
-- [ ] `cargo test` and `stellar contract build` pass (if `contracts/` modified)
-- [ ] `npm run typecheck` and `npm run build` pass (if `inspector/` modified)
-- [ ] Read and followed `inspector/DESIGN.md` (if UI modified)
+- [ ] **Linked issue:** Referenced the target issue (`Closes #<number>`)
+- [ ] **Tests passed:**
+  - `docker compose exec engine pytest -v` (if `engine/` or `scripts/` modified)
+  - `cargo test --verbose` and `stellar contract build` (if `contracts/` modified)
+  - `npm run typecheck && npm run build` (if `inspector/` modified)
+- [ ] **Scope respected:** Changes are focused, minimal, and follow [`inspector/DESIGN.md`](inspector/DESIGN.md) for any UI updates
+- [ ] **No secrets committed:** Verified no `.env` files, private seeds (`S...`), JWT secrets, or webhook tokens are included
 
 ## Screenshots (UI Changes Only)
 
