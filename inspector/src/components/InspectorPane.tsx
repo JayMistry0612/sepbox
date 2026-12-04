@@ -6,8 +6,10 @@ import { AnchorInfo, ProbeResult, TrafficEvent } from "../types";
 import { generateCurl, getEngineUrl } from "../lib/api";
 import { formatTimestampMs, getStatusColorClass } from "../lib/format";
 import { isTextInputEvent } from "../lib/keyboard";
+import { extractStellarArtifacts } from "../lib/stellar";
 import { cn } from "../lib/cn";
 import SegmentedControl from "./SegmentedControl";
+import StellarArtifactsStrip from "./StellarArtifactsStrip";
 
 interface InspectorPaneProps {
   event: TrafficEvent | null;
@@ -224,6 +226,19 @@ export default function InspectorPane({
     }
     return derived;
   }, [probeResult, contentType, requestId, isChaos]);
+
+  const stellarArtifacts = useMemo(() => {
+    if (!event && !probeResult) {
+      return { jwt: null, entities: [] };
+    }
+    return extractStellarArtifacts({
+      path: currentPath,
+      query: currentQuery,
+      url: probeResult?.url,
+      headers: probeResult?.headers,
+      body: probeResult?.body,
+    });
+  }, [event, probeResult, currentPath, currentQuery]);
 
   const triggerCopyCurl = useCallback(() => {
     if (!curlCommand) return;
@@ -450,6 +465,9 @@ export default function InspectorPane({
           </button>
         )}
       </div>
+
+      {/* 2.5. Stellar Artifacts (SEP-10 JWT Quick-Decode & Entity Deep-Links) */}
+      <StellarArtifactsStrip artifacts={stellarArtifacts} />
 
       {/* 3. Radix SegmentedControl Tabs */}
       <div className="shrink-0 border-b border-border-subtle bg-canvas px-3 py-1.5">
