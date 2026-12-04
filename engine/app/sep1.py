@@ -8,6 +8,7 @@ _SEP1_CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Request-ID",
+    "Access-Control-Expose-Headers": "X-Request-ID, X-SEPBox-Chaos-Injected",
 }
 
 

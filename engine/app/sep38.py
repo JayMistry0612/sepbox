@@ -47,7 +47,7 @@ def _parse_positive_decimal(raw: str, field_name: str) -> Decimal:
         value = Decimal(raw)
     except InvalidOperation as exc:
         raise ValueError(f"Invalid decimal for {field_name}") from exc
-    if value <= 0:
+    if not value.is_finite() or value <= 0:
         raise ValueError(f"{field_name} must be greater than zero")
     return value
 
@@ -66,7 +66,7 @@ def _compute_quote(
     if sell_asset == buy_asset:
         raise ValueError("sell_asset and buy_asset must be different")
 
-    if bool(sell_amount_str) == bool(buy_amount_str):
+    if (sell_amount_str is not None) == (buy_amount_str is not None):
         raise ValueError("Provide exactly one of sell_amount or buy_amount")
 
     # SEP-38: price = units of sell_asset per 1 unit of buy_asset (excluding fee)
@@ -74,6 +74,8 @@ def _compute_quote(
 
     if sell_amount_str is not None:
         sell_amount = _q(_parse_positive_decimal(sell_amount_str, "sell_amount"))
+        if sell_amount <= 0:
+            raise ValueError("sell_amount is too small for 7-decimal precision")
         fee_total = _q(sell_amount * FEE_RATE)
         net_sell = sell_amount - fee_total
         if net_sell <= 0:
@@ -85,9 +87,13 @@ def _compute_quote(
     else:
         assert buy_amount_str is not None
         buy_amount = _q(_parse_positive_decimal(buy_amount_str, "buy_amount"))
+        if buy_amount <= 0:
+            raise ValueError("buy_amount is too small for 7-decimal precision")
         base_sell = _q(buy_amount * unit_price)
         fee_total = _q(base_sell * FEE_RATE)
         sell_amount = _q(base_sell + fee_total)
+        if sell_amount <= 0:
+            raise ValueError("Calculated sell_amount is zero")
         total_price = _q(sell_amount / buy_amount)
 
     return {
@@ -186,21 +192,20 @@ def get_indicative_prices(
             return JSONResponse(status_code=400, content={"error": f"Unsupported sell_asset: {sell_asset}"})
         try:
             _parse_positive_decimal(sell_amount, "sell_amount")
+            buy_assets = []
+            for target_asset in rates:
+                if target_asset == sell_asset:
+                    continue
+                calc = _compute_quote(sell_asset, target_asset, sell_amount, None)
+                buy_assets.append(
+                    {
+                        "asset": target_asset,
+                        "price": _fmt(calc["price"]),
+                        "decimals": 7,
+                    }
+                )
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"error": str(exc)})
-
-        buy_assets = []
-        for target_asset in rates:
-            if target_asset == sell_asset:
-                continue
-            calc = _compute_quote(sell_asset, target_asset, sell_amount, None)
-            buy_assets.append(
-                {
-                    "asset": target_asset,
-                    "price": _fmt(calc["price"]),
-                    "decimals": 7,
-                }
-            )
         return {"buy_assets": buy_assets}
 
     if buy_asset and buy_amount and not sell_asset and not sell_amount:
@@ -208,21 +213,20 @@ def get_indicative_prices(
             return JSONResponse(status_code=400, content={"error": f"Unsupported buy_asset: {buy_asset}"})
         try:
             _parse_positive_decimal(buy_amount, "buy_amount")
+            sell_assets = []
+            for source_asset in rates:
+                if source_asset == buy_asset:
+                    continue
+                calc = _compute_quote(source_asset, buy_asset, None, buy_amount)
+                sell_assets.append(
+                    {
+                        "asset": source_asset,
+                        "price": _fmt(calc["price"]),
+                        "decimals": 7,
+                    }
+                )
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"error": str(exc)})
-
-        sell_assets = []
-        for source_asset in rates:
-            if source_asset == buy_asset:
-                continue
-            calc = _compute_quote(source_asset, buy_asset, None, buy_amount)
-            sell_assets.append(
-                {
-                    "asset": source_asset,
-                    "price": _fmt(calc["price"]),
-                    "decimals": 7,
-                }
-            )
         return {"sell_assets": sell_assets}
 
     return JSONResponse(

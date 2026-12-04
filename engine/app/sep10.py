@@ -36,7 +36,13 @@ def get_challenge(
             content={"error": "Invalid Stellar Ed25519 public key"},
         )
 
-    effective_home_domain = home_domain or settings.anchor_home_domain
+    if account == keypair.public_key:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Client account cannot be the anchor signing account"},
+        )
+
+    effective_home_domain = settings.anchor_home_domain if home_domain is None else home_domain
     if effective_home_domain != settings.anchor_home_domain:
         return JSONResponse(
             status_code=400,
@@ -45,7 +51,7 @@ def get_challenge(
 
     parsed_memo: int | None = None
     if memo is not None:
-        if not memo.isdigit():
+        if not memo.isascii() or not memo.isdigit():
             return JSONResponse(
                 status_code=400,
                 content={"error": "Memo must be an unsigned 64-bit integer"},
@@ -94,7 +100,7 @@ async def verify_challenge(request: Request):
         if isinstance(body_json, dict):
             challenge_xdr = body_json.get("transaction")
 
-    if not challenge_xdr or not isinstance(challenge_xdr, str):
+    if not challenge_xdr or not isinstance(challenge_xdr, str) or not challenge_xdr.strip():
         return JSONResponse(
             status_code=400,
             content={"error": "Missing required 'transaction' field"},
@@ -108,6 +114,8 @@ async def verify_challenge(request: Request):
             web_auth_domain=settings.anchor_home_domain,
             network_passphrase=settings.stellar_network_passphrase,
         )
+        if not StrKey.is_valid_ed25519_public_key(challenge.client_account_id):
+            raise InvalidSep10ChallengeError("Invalid client Stellar account ID in challenge")
         verified_signers = verify_challenge_transaction_signers(
             challenge_transaction=challenge_xdr,
             server_account_id=keypair.public_key,
@@ -143,20 +151,45 @@ async def verify_challenge(request: Request):
     return {"token": token}
 
 
+def _is_valid_sep10_subject(subject: str) -> bool:
+    if ":" in subject:
+        account_part, memo_part = subject.split(":", 1)
+        if not StrKey.is_valid_ed25519_public_key(account_part):
+            return False
+        if not memo_part.isascii() or not memo_part.isdigit():
+            return False
+        return 0 <= int(memo_part) <= MAX_UINT64
+    return StrKey.is_valid_ed25519_public_key(subject)
+
+
 def get_authenticated_account(authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
 
     token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+
     settings = get_settings()
     try:
-        claims = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+            options={"require": ["exp", "sub"]},
+        )
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(status_code=401, detail="Token has expired") from exc
     except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail="Invalid authentication token") from exc
 
     subject = claims.get("sub")
-    if not subject or not isinstance(subject, str):
+    if not subject or not isinstance(subject, str) or not _is_valid_sep10_subject(subject):
         raise HTTPException(status_code=401, detail="Token missing valid subject")
+
+    expected_iss = f"http://{settings.anchor_home_domain}/auth"
+    issuer = claims.get("iss")
+    if issuer is not None and issuer != expected_iss:
+        raise HTTPException(status_code=401, detail="Invalid token issuer")
+
     return subject

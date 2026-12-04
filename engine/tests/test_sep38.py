@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+import pytest
 from fastapi.testclient import TestClient
 from stellar_sdk import Keypair, TransactionEnvelope
 
@@ -126,3 +127,115 @@ def test_sep38_rejects_excessive_quote_duration():
         headers=headers,
     )
     assert res.status_code == 400
+
+
+def test_sep38_rejects_unsupported_asset_pairs_and_context():
+    usdc = f"stellar:USDC:{get_anchor_keypair().public_key}"
+    headers = _get_sep10_auth_headers()
+
+    for params in (
+        {"sell_asset": "iso4217:EUR", "buy_asset": usdc, "sell_amount": "100", "context": "sep24"},
+        {"sell_asset": "iso4217:USD", "buy_asset": "iso4217:EUR", "sell_amount": "100", "context": "sep24"},
+        {"sell_asset": "iso4217:USD", "buy_asset": "iso4217:USD", "sell_amount": "100", "context": "sep24"},
+        {"sell_asset": "iso4217:USD", "buy_asset": usdc, "sell_amount": "100", "context": "sep12"},
+    ):
+        price_res = client.get("/sep38/price", params=params)
+        assert price_res.status_code == 400
+        assert "error" in price_res.json()
+
+        quote_res = client.post("/sep38/quote", json=params, headers=headers)
+        assert quote_res.status_code == 400
+        assert "error" in quote_res.json()
+
+    assert client.get("/sep38/prices", params={"sell_asset": "iso4217:EUR", "sell_amount": "100"}).status_code == 400
+    assert client.get("/sep38/prices", params={"buy_asset": "iso4217:EUR", "buy_amount": "100"}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "bad_amount",
+    ["0", "0.0000000", "-1", "-0.0000001", "0.00000001", "NaN", "Infinity", "-Infinity", "abc", ""],
+)
+def test_sep38_rejects_non_positive_and_non_finite_amounts(bad_amount: str):
+    usdc = f"stellar:USDC:{get_anchor_keypair().public_key}"
+    headers = _get_sep10_auth_headers()
+
+    sell_price = client.get(
+        "/sep38/price",
+        params={"sell_asset": "iso4217:USD", "buy_asset": usdc, "sell_amount": bad_amount, "context": "sep24"},
+    )
+    assert sell_price.status_code == 400
+
+    buy_price = client.get(
+        "/sep38/price",
+        params={"sell_asset": "iso4217:USD", "buy_asset": usdc, "buy_amount": bad_amount, "context": "sep24"},
+    )
+    assert buy_price.status_code == 400
+
+    prices_res = client.get(
+        "/sep38/prices",
+        params={"sell_asset": "iso4217:USD", "sell_amount": bad_amount},
+    )
+    assert prices_res.status_code == 400
+
+    quote_res = client.post(
+        "/sep38/quote",
+        json={"context": "sep24", "sell_asset": "iso4217:USD", "buy_asset": usdc, "buy_amount": bad_amount},
+        headers=headers,
+    )
+    assert quote_res.status_code == 400
+
+
+def test_sep38_exact_decimal_precision_without_float_drift():
+    usdc = f"stellar:USDC:{get_anchor_keypair().public_key}"
+    headers = _get_sep10_auth_headers()
+
+    # Values prone to IEEE-754 float representation drift (0.1, 0.3, 19.99, 100.1234567)
+    small_res = client.get(
+        "/sep38/price",
+        params={"sell_asset": "iso4217:USD", "buy_asset": usdc, "sell_amount": "0.3", "context": "sep24"},
+    )
+    assert small_res.status_code == 200
+    small_body = small_res.json()
+    assert small_body["sell_amount"] == "0.3000000"
+    assert small_body["fee"]["total"] == "0.0015000"
+    assert small_body["buy_amount"] == "0.2985000"
+
+    # Cross-asset 7-decimal rounding: 100.1234567 USD -> XLM (unit_price = 0.2500000)
+    xlm_res = client.get(
+        "/sep38/price",
+        params={
+            "sell_asset": "iso4217:USD",
+            "buy_asset": "stellar:native",
+            "sell_amount": "100.1234567",
+            "context": "sep24",
+        },
+    )
+    assert xlm_res.status_code == 200
+    xlm_body = xlm_res.json()
+    assert xlm_body["price"] == "0.2500000"
+    assert xlm_body["sell_amount"] == "100.1234567"
+    assert xlm_body["fee"]["total"] == "0.5006173"
+    assert xlm_body["buy_amount"] == "398.4913576"
+
+    # Reverse quote (buy_amount specified) persisted in Postgres Numeric(24, 7)
+    firm_res = client.post(
+        "/sep38/quote",
+        json={
+            "context": "sep24",
+            "sell_asset": "iso4217:NGN",
+            "buy_asset": usdc,
+            "buy_amount": "123.4567891",
+        },
+        headers=headers,
+    )
+    assert firm_res.status_code == 201
+    firm = firm_res.json()
+    assert firm["price"] == "1600.0000000"
+    assert firm["buy_amount"] == "123.4567891"
+    assert firm["fee"]["total"] == "987.6543128"
+    assert firm["sell_amount"] == "198518.5168728"
+
+    fetched = client.get(f"/sep38/quote/{firm['id']}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["sell_amount"] == "198518.5168728"
+    assert fetched.json()["buy_amount"] == "123.4567891"
