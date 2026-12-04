@@ -176,7 +176,7 @@ def get_authenticated_account(authorization: str | None = Header(default=None)) 
             token,
             settings.jwt_secret,
             algorithms=["HS256"],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp"]},
         )
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(status_code=401, detail="Token has expired") from exc
