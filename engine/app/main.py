@@ -1,5 +1,7 @@
+import inspect
 import logging
 import time
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,11 +32,15 @@ def _infer_stellar_network(passphrase: str) -> str:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    application = FastAPI(
-        title="SEPBox Anchor Engine",
-        version="0.5.0",
-        description="Local-first Stellar SEP Anchor & Chaos Testing Engine",
-    )
+    fastapi_kwargs: dict[str, Any] = {
+        "title": "SEPBox Anchor Engine",
+        "version": "0.5.0",
+        "description": "Local-first Stellar SEP Anchor & Chaos Testing Engine",
+    }
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+        fastapi_kwargs["telemetry"] = {"tracing": False, "logs": False}
+
+    application = FastAPI(**fastapi_kwargs)
 
     # Middleware executes outermost-first (last registered wraps outermost):
     # RequestTracing -> CORS -> Traffic Inspector -> Chaos -> Route
