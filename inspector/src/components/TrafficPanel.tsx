@@ -212,11 +212,11 @@ export default function TrafficPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel text-text-primary font-sans text-xs overflow-hidden">
-      {/* 1. Flush h-10 (40px) Toolbar Aligned Across All 3 Panes */}
-      <div className="sticky top-0 z-20 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* 1. Toolbar (graceful wrap on 1280px-1366px laptop viewports) */}
+      <div className="sticky top-0 z-20 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-canvas px-3 py-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {/* Search Input */}
-          <div className="relative min-w-[120px] flex-1 max-w-[200px]">
+          <div className="relative min-w-[140px] flex-1 max-w-[240px]">
             <Search
               className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-text-muted"
               strokeWidth={1.75}
@@ -242,8 +242,8 @@ export default function TrafficPanel({
             )}
           </div>
 
-          {/* SEP Protocol Filter (wide viewports) */}
-          <div className="hidden 2xl:block shrink-0">
+          {/* SEP Protocol Filter */}
+          <div className="shrink-0">
             <SegmentedControl
               options={ROUTE_FILTER_OPTIONS}
               value={prefix}
@@ -252,8 +252,13 @@ export default function TrafficPanel({
             />
           </div>
 
+          <div
+            aria-hidden="true"
+            className="hidden sm:block h-4 w-px shrink-0 bg-border-subtle"
+          />
+
           {/* HTTP Status Filter */}
-          <div className="hidden sm:block shrink-0">
+          <div className="shrink-0">
             <SegmentedControl
               options={STATUS_FILTER_OPTIONS}
               value={statusFilter}

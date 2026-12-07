@@ -391,7 +391,7 @@ export default function ChaosPanel({
             }
             value={targetPrefix}
             onChange={(val) => setTargetPrefix(String(val))}
-            className="w-full justify-between"
+            fullWidth
             ariaLabel="Chaos target route prefix"
           />
         </div>
@@ -414,7 +414,7 @@ export default function ChaosPanel({
             }
             value={errorStatus}
             onChange={(val) => setErrorStatus(Number(val))}
-            className="w-full justify-between"
+            fullWidth
             ariaLabel="Injected HTTP status code"
           />
         </div>

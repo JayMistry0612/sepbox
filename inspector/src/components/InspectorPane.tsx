@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
 import { Check, Copy, Play, RefreshCw, Terminal, X } from "lucide-react";
 import { AnchorInfo, ProbeResult, TrafficEvent } from "../types";
 import { generateCurl, getEngineUrl } from "../lib/api";
@@ -8,7 +9,6 @@ import { formatTimestampMs, getStatusColorClass } from "../lib/format";
 import { isTextInputEvent } from "../lib/keyboard";
 import { extractStellarArtifacts } from "../lib/stellar";
 import { cn } from "../lib/cn";
-import SegmentedControl from "./SegmentedControl";
 import StellarArtifactsStrip from "./StellarArtifactsStrip";
 
 interface InspectorPaneProps {
@@ -421,8 +421,8 @@ export default function InspectorPane({
         </div>
       </div>
 
-      {/* 2. Telemetry Strip (Status, Latency, X-Request-ID, Chaos) */}
-      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-panel px-3 font-mono text-[11px]">
+      {/* 2. Request Summary Telemetry Strip (Status, Latency, X-Request-ID, Chaos) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-panel px-3 py-2.5 font-mono text-[11px]">
         <div className="flex items-center gap-2.5 tabular-nums">
           <span
             className={cn(
@@ -469,23 +469,34 @@ export default function InspectorPane({
       {/* 2.5. Stellar Artifacts (SEP-10 JWT Quick-Decode & Entity Deep-Links) */}
       <StellarArtifactsStrip artifacts={stellarArtifacts} />
 
-      {/* 3. Radix SegmentedControl Tabs */}
-      <div className="shrink-0 border-b border-border-subtle bg-canvas px-3 py-1.5">
-        <SegmentedControl
-          options={TAB_OPTIONS}
-          value={activeTab}
-          onChange={(val) => setActiveTab(val as InspectorTab)}
-          className="w-full grid grid-cols-4"
-          ariaLabel="Request inspector sections"
-        />
-      </div>
+      {/* 3. Unified Underline Tab Bar (matching left Chaos | Webhooks bar) */}
+      <Tabs.Root
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as InspectorTab)}
+        className="shrink-0"
+      >
+        <Tabs.List
+          aria-label="Request inspector sections"
+          className="flex w-full shrink-0 divide-x divide-border-subtle border-b border-border-subtle bg-canvas"
+        >
+          {TAB_OPTIONS.map((tab) => (
+            <Tabs.Trigger
+              key={tab.value}
+              value={tab.value}
+              className="relative flex flex-1 items-center justify-center px-3 py-2 font-sans text-xs font-medium text-text-secondary transition-colors hover:text-text-primary data-[state=active]:text-text-primary data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:bottom-0 data-[state=active]:after:h-[2px] data-[state=active]:after:bg-accent focus:outline-none cursor-pointer"
+            >
+              <span>{tab.label}</span>
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+      </Tabs.Root>
 
       {/* 4. Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5">
         {activeTab === "overview" && (
           <div className="space-y-3">
             <div className="overflow-hidden rounded-[4px] border border-border-subtle bg-[#0B0B0E] divide-y divide-border-subtle">
-              <div className="flex items-start justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-start justify-between gap-3 px-3 py-2.5">
                 <span className="shrink-0 font-sans text-[11px] text-text-muted">
                   Target URL
                 </span>
@@ -518,7 +529,7 @@ export default function InspectorPane({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   Status
                 </span>
@@ -537,7 +548,7 @@ export default function InspectorPane({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   Latency
                 </span>
@@ -546,7 +557,7 @@ export default function InspectorPane({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   Timestamp
                 </span>
@@ -557,7 +568,7 @@ export default function InspectorPane({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   X-Request-ID
                 </span>
@@ -566,7 +577,7 @@ export default function InspectorPane({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   Content-Type
                 </span>
@@ -575,7 +586,7 @@ export default function InspectorPane({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span className="font-sans text-[11px] text-text-muted">
                   Fault Injection
                 </span>

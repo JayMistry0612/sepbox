@@ -27,10 +27,10 @@ export default function Switch({
       disabled={disabled}
       aria-label={label || "Toggle"}
       className={cn(
-        "peer inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+        "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors",
         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong",
         "disabled:cursor-not-allowed disabled:opacity-40",
-        "data-[state=unchecked]:bg-canvas data-[state=unchecked]:border-border-strong",
+        "data-[state=unchecked]:bg-zinc-800 data-[state=unchecked]:border-zinc-600",
         armedColor
           ? "data-[state=checked]:bg-chaos-armed data-[state=checked]:border-chaos-armed"
           : "data-[state=checked]:bg-accent data-[state=checked]:border-accent",
@@ -39,9 +39,9 @@ export default function Switch({
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          "pointer-events-none block h-3 w-3 rounded-full transition-transform",
-          "data-[state=checked]:translate-x-3 data-[state=checked]:bg-canvas",
-          "data-[state=unchecked]:translate-x-0.5 data-[state=unchecked]:bg-text-muted"
+          "pointer-events-none block h-3.5 w-3.5 rounded-full transition-transform",
+          "data-[state=checked]:translate-x-4 data-[state=checked]:bg-canvas",
+          "data-[state=unchecked]:translate-x-0 data-[state=unchecked]:bg-zinc-300"
         )}
       />
     </SwitchPrimitive.Root>
