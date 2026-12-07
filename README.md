@@ -1,10 +1,40 @@
 # SEPBox
 
-[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Stellar Testnet](https://img.shields.io/badge/Stellar-Testnet-C85228.svg)](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK)
+[![CI](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml/badge.svg)](https://github.com/sepbox-dev/sepbox/actions/workflows/ci.yml) [![Live Demo](https://img.shields.io/badge/Live_Demo-sepbox.vercel.app-10B981.svg)](https://sepbox.vercel.app) [![Stellar Testnet](https://img.shields.io/badge/Stellar_Testnet-anchor__vault-C85228.svg)](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ![SEPBox Inspector Workbench](docs/assets/inspector-workbench.png)
 
 **Local Stellar Anchor & Soroban Settlement Sandbox — deterministic SEP-1/10/12/24/38 engine, chaos fault injector, HMAC webhook replay console, and Soroban settlement vault.**
+
+- **Live Inspector Demo:** [`https://sepbox.vercel.app`](https://sepbox.vercel.app) *(runs immediately in Browser Sandbox Mode — zero local setup)*
+- **Soroban Testnet Vault (`anchor_vault`):** [`CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK`](https://stellar.expert/explorer/testnet/contract/CDZ6RWOXAOBBUWHH2PPRJ3USN7TD4S2JEY7LUOZIZEV34MMAAOTRZWSK) · [Contract Spec](contracts/README.md)
+- **Contributing:** See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [open issues](https://github.com/sepbox-dev/sepbox/issues?q=is%3Aissue+is%3Aopen)
+
+### Architecture
+
+| Component | Stack | Role |
+| :--- | :--- | :--- |
+| [`engine/`](engine) | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, `stellar-sdk`, PyJWT | Deterministic SEP-1/10/12/24/38 endpoints, PostgreSQL `SELECT ... FOR UPDATE` state machines, route-scoped chaos middleware, and HMAC-SHA256 webhook replay. |
+| [`contracts/`](contracts) | Rust, `soroban-sdk 29.0.1`, `stellar-cli` | `anchor_vault` Soroban smart contract enforcing `tx_id` idempotency, SAC token custody, role separation, fee sweeps, and emergency pause. |
+| [`inspector/`](inspector) | Next.js 16, React 19, TypeScript, Tailwind CSS v4 | 3-pane debugging workbench for live/sandbox traffic inspection, SEP-10 JWT & Stellar entity extraction, cURL export, chaos controls, and webhook replay. |
+
+### 60-Second Local Quickstart
+
+```bash
+git clone https://github.com/sepbox-dev/sepbox.git && cd sepbox
+cp .env.example .env
+docker compose up --build
+```
+
+Run the test suites:
+
+```bash
+docker compose exec engine pytest -v              # FastAPI SEP engine + PostgreSQL tests
+cd contracts && cargo test --verbose             # Soroban anchor_vault unit tests
+cd inspector && npm run typecheck && npm run build # Next.js workbench typecheck & build
+```
+
+Ready to contribute? Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch conventions, local setup, and open issue guidelines.
 
 ---
 
